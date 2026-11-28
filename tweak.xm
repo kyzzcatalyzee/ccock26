@@ -83,7 +83,7 @@ static BOOL PACCGridEdges(UIWindow *win, CGFloat *left, CGFloat *right) {
     return YES;
 }
 static BOOL PACCIsClosingNow(void);
-static CGFloat gPACCStatusInsetFactor = 1.0;
+static CGFloat gPACCStatusLand = 0.0; // 0 = bar still sliding in from below, 1 = landed on top of the real status bar
 static void PACCRelayoutStatusBars(void);
 %hook _UIStatusBarForegroundView
 - (void)layoutSubviews {
@@ -115,7 +115,9 @@ static void PACCRelayoutStatusBars(void);
                 if (haveGrid) dx = leftSide ? (gl + kPACCStatusInset - baseMin) : (gr - kPACCStatusInset - baseMax);
                 else dx = leftSide ? 34.0 : -34.0;
                 dx = MAX(-80.0, MIN(80.0, dx));
-                if (closing) dx = 0.0; // closing: items stay at the stock positions (no inset), nothing animated by the tweak
+                // closing: the right items (battery) move out of the way of the real status bar items as the stock slide brings
+                // the bar over them; driven only by the stock bar's own position, no timing of our own
+                if (closing && !leftSide) dx *= (1.0 - gPACCStatusLand);
                 [dump appendFormat:@"%@ side%d content %.1f..%.1f grid %.1f..%.1f dx %.1f | ", NSStringFromClass(r.class), leftSide, baseMin, baseMax, haveGrid ? gl : -1, haveGrid ? gr : -1, dx];
             }
         }
@@ -126,8 +128,9 @@ static void PACCRelayoutStatusBars(void);
 }
 %end
 
-// Diagnostics only (no behaviour): while Control Center closes, log what the stock close does to the CCUIStatusBar (frame, layer
-// transform, on-screen position, alpha, region offsets and ancestors) to find the transform to hook for the landing position.
+// While Control Center closes, the stock close slides the CCUIStatusBar up (y 70 -> 0, log "sbdiag") until it sits right on top of the
+// real status bar. Read that stock on-screen position every frame and turn it into gPACCStatusLand (0 = bar still below the real
+// status bar, 1 = on top of it) so the right items avoid the real Wi-Fi/network items in step with the stock motion.
 static CADisplayLink *gPACCSBDiagLink = nil;
 static CFTimeInterval gPACCSBDiagStart = 0.0;
 @interface PACCSBDiag : NSObject
@@ -136,10 +139,11 @@ static CFTimeInterval gPACCSBDiagStart = 0.0;
 @implementation PACCSBDiag
 + (void)tick:(CADisplayLink *)l {
     CFTimeInterval now = CACurrentMediaTime();
-    if (!PACCIsClosingNow() || now - gPACCSBDiagStart > 2.0) { [l invalidate]; gPACCSBDiagLink = nil; return; }
-    static CFTimeInterval last = 0;
-    if (now - last < 0.04) return;
-    last = now;
+    if (!PACCIsClosingNow() || now - gPACCSBDiagStart > 2.0) {
+        [l invalidate]; gPACCSBDiagLink = nil;
+        if (!PACCIsClosingNow()) { gPACCStatusLand = 0.0; PACCRelayoutStatusBars(); }
+        return;
+    }
     for (UIWindow *w in UIApplication.sharedApplication.windows) {
         NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
         NSUInteger n = 0;
@@ -148,16 +152,13 @@ static CFTimeInterval gPACCSBDiagStart = 0.0;
             if ([NSStringFromClass(v.class) isEqualToString:@"CCUIStatusBar"]) {
                 CALayer *pl = v.layer.presentationLayer ?: v.layer;
                 CGRect pr = [pl convertRect:pl.bounds toLayer:w.layer];
-                NSMutableString *chain = [NSMutableString string];
-                for (UIView *a = v.superview; a && chain.length < 400; a = a.superview) [chain appendFormat:@"%@ a%.2f t%.1f/%.1f > ", NSStringFromClass(a.class), a.alpha, a.layer.presentationLayer ? a.layer.presentationLayer.affineTransform.tx : a.transform.tx, a.layer.presentationLayer ? a.layer.presentationLayer.affineTransform.ty : a.transform.ty];
-                PACCSizeLog([NSString stringWithFormat:@"sbdiag t%.2f win %@ bar f%@ tf %@ onscreen %@ alpha %.2f chain %@", now - gPACCSBDiagStart, NSStringFromClass(w.class), NSStringFromCGRect(v.frame), NSStringFromCGAffineTransform(v.layer.affineTransform), NSStringFromCGRect(pr), pl.opacity, chain]);
-                continue;
-            }
-            if ([NSStringFromClass(v.class) isEqualToString:@"_UIStatusBarForegroundView"]) {
-                NSMutableString *rs = [NSMutableString string];
-                for (UIView *r in v.subviews) [rs appendFormat:@"tx %.1f | ", r.layer.presentationLayer ? r.layer.presentationLayer.affineTransform.tx : r.transform.tx];
-                PACCSizeLog([NSString stringWithFormat:@"sbdiag fg %@ regions %@", NSStringFromCGAffineTransform(v.layer.affineTransform), rs]);
-                continue;
+                // no gradual movement: the right items step aside once, as soon as the stock slide has brought the bar over the real
+                // status bar (on-screen y within the bar's own height), and step back if the close is cancelled
+                CGFloat land = (CGRectGetMinY(pr) < CGRectGetHeight(pr) * 0.5) ? 1.0 : 0.0;
+                if (fabs(land - gPACCStatusLand) > 0.001) { gPACCStatusLand = land; PACCRelayoutStatusBars(); }
+                static CFTimeInterval last = 0;
+                if (now - last > 0.06) { last = now; PACCSizeLog([NSString stringWithFormat:@"statusland y %.1f land %.2f", CGRectGetMinY(pr), land]); }
+                return;
             }
             [q addObjectsFromArray:v.subviews];
         }
@@ -764,7 +765,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     if (stateChanged) PACCRelayoutStatusBars();
     if (gPACCClosingNow) PACCStartSBDiag();
     if (state == 0 || state == 1) PACCResetRestFixAll();
-    if (state == 0 || state == 1) { gPACCLastStable = state; gPACCClosingNow = NO; gPACCTfLogCount = 0; gPACCStatusInsetFactor = 1.0; }
+    if (state == 0 || state == 1) { gPACCLastStable = state; gPACCClosingNow = NO; gPACCTfLogCount = 0; gPACCStatusLand = 0.0; }
     gPACCPState = state;
     PACCDumpOverlayMethods();
     PACCInstallProviderHook();
