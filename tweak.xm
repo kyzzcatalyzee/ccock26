@@ -278,6 +278,30 @@ static void PACCDumpOverlayMethods(void) {
 static NSInteger gPACCLastStable = 0;
 static BOOL gPACCClosingNow = NO;
 static BOOL PACCIsClosingNow(void) { return gPACCClosingNow; }
+
+// Top-gesture phones never go through the slide-up provider (log: no "slideTransform" lines), so the status bar inset follows the
+// real close motion instead: every frame while closing, the overlay content's on-screen displacement (the same sample the close
+// landing uses) shrinks the inset, 0 pt moved = full inset, 100 pt moved = none.
+static CADisplayLink *gPACCStatusLink = nil;
+static __weak UIViewController *gPACCStatusOverlay = nil;
+@interface PACCStatusTicker : NSObject
++ (void)tick:(CADisplayLink *)l;
+@end
+@implementation PACCStatusTicker
++ (void)tick:(CADisplayLink *)l {
+    UIViewController *o = gPACCStatusOverlay;
+    if (!o || !gPACCClosingNow) { [l invalidate]; gPACCStatusLink = nil; gPACCStatusInsetFactor = 1.0; PACCRelayoutStatusBars(); return; }
+    CGFloat d = fabs(PACCSampleCloseDirection(o));
+    gPACCStatusInsetFactor = MAX(0.0, MIN(1.0, 1.0 - d / 100.0));
+    PACCRelayoutStatusBars();
+}
+@end
+static void PACCStartStatusTicker(UIViewController *o) {
+    if (gPACCStatusLink) return;
+    gPACCStatusOverlay = o;
+    gPACCStatusLink = [CADisplayLink displayLinkWithTarget:PACCStatusTicker.class selector:@selector(tick:)];
+    [gPACCStatusLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
 #define kPACCLandExtra 420.0
 #define kPACCLandExtraLandscape 140.0 // landscape screen is only ~375pt tall, so a smaller extra drop is enough
 
@@ -297,8 +321,6 @@ static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGF
     if (p >= 0.999) return t;
     if (p < 0.0) p = 0.0;
     CGFloat extra = (CGFloat)((1.0 - p) * (land ? kPACCLandExtraLandscape : kPACCLandExtra));
-    gPACCStatusInsetFactor = (CGFloat)p; // status bar inset follows the same close progress as the landing
-    PACCRelayoutStatusBars();
     if (gPACCTfLogCount < 40) {
         gPACCTfLogCount++;
         PACCSizeLog([NSString stringWithFormat:@"slideTransform%@ p %.2f ty %.1f + %.1f", land ? @"(land)" : @"", p, t.ty, extra]);
@@ -723,6 +745,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     if (stateChanged) PACCSizeLog([NSString stringWithFormat:@"pstate %ld -> %ld alpha %.2f", (long)(lastState ? lastState.integerValue : -1), (long)state, overlay.view.alpha]);
     BOOL closing = (state == 3 && gPACCLastStable == 1 && !(lastState && lastState.integerValue == 3));
     gPACCClosingNow = ((state == 2 || state == 3) && gPACCLastStable == 1);
+    if (gPACCClosingNow) PACCStartStatusTicker(overlay);
     if (state == 0 || state == 1) PACCResetRestFixAll();
     if (state == 0 || state == 1) { gPACCLastStable = state; gPACCClosingNow = NO; gPACCTfLogCount = 0; gPACCStatusInsetFactor = 1.0; }
     gPACCPState = state;
