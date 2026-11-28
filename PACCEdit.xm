@@ -1808,7 +1808,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         static NSString *lastRB;
         NSMutableString *d = [NSMutableString string];
         for (UIView *sv in rb.subviews) [d appendFormat:@"%@ %@ | ", NSStringFromClass(sv.class), NSStringFromCGRect(sv.frame)];
-        NSString *line = [NSString stringWithFormat:@"focus stock rb f%@ super h%.1f ty %.1f subs %@", NSStringFromCGRect(rb.frame), rb.superview ? CGRectGetHeight(rb.superview.bounds) : 0.0, ty, d];
+        NSString *line = [NSString stringWithFormat:@"focus stock rb f%@ super h%.1f ty %.1f subs %@", NSStringFromCGRect(rb.frame), rb.superview ? CGRectGetHeight(rb.superview.bounds) : 0.0, rb.transform.ty, d];
         if (![line isEqualToString:lastRB]) { lastRB = line; PACCSizeLog(line); }
     }
     [labels sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) { return a.frame.origin.y < b.frame.origin.y ? NSOrderedAscending : NSOrderedDescending; }];
