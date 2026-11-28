@@ -294,6 +294,9 @@ static __weak UIViewController *gPACCStatusOverlay = nil;
     CGFloat d = fabs(PACCSampleCloseDirection(o));
     gPACCStatusInsetFactor = MAX(0.0, MIN(1.0, 1.0 - d / 100.0));
     PACCRelayoutStatusBars();
+    static CFTimeInterval lastLog = 0;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - lastLog > 0.06) { lastLog = now; PACCSizeLog([NSString stringWithFormat:@"statusinset tick d %.1f factor %.2f pstate %ld", d, gPACCStatusInsetFactor, (long)gPACCLastStable]); }
 }
 @end
 static void PACCStartStatusTicker(UIViewController *o) {
