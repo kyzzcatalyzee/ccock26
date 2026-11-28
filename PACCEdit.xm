@@ -1767,6 +1767,27 @@ static void PACCFocusAppendChevron(UILabel *title) {
     title.attributedText = as;
     gPACFocusInStyle = NO;
 }
+static const void *kPACFocusRBKey = &kPACFocusRBKey;
+static void PACCFocusApplyRB(UIView *rb) {
+    CGFloat ty = 0.0;
+    if (rb.superview) ty = CGRectGetHeight(rb.superview.bounds) * 0.5 - rb.center.y;
+    if (fabs(ty) > 6.0) ty = 0.0;
+    CGAffineTransform t = CGAffineTransformMake(0.82, 0, 0, 0.82, 0, ty);
+    if (!CGAffineTransformEqualToTransform(rb.transform, t)) rb.transform = t;
+    // the inner round button sometimes comes back 54x54 at {2.5,0} (log) which puts the circle 3pt below the glyph: recentre it
+    for (UIView *sv in rb.subviews)
+        if ([NSStringFromClass(sv.class) isEqualToString:@"CCUIRoundButton"]) {
+            CGPoint c = CGPointMake(CGRectGetMidX(rb.bounds), CGRectGetMidY(rb.bounds));
+            if (fabs(sv.center.x - c.x) > 0.5 || fabs(sv.center.y - c.y) > 0.5) sv.center = c;
+        }
+}
+%hook CCUILabeledRoundButton
+- (void)layoutSubviews {
+    %orig;
+    if ([objc_getAssociatedObject(self, kPACFocusRBKey) boolValue]) PACCFocusApplyRB((UIView *)self);
+}
+%end
+
 static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
     if (!([midLower containsString:@"donotdisturb"] || [midLower containsString:@"focus"])) return;
     if (CGRectGetWidth(root.bounds) < 120.0 || CGRectGetHeight(root.bounds) > 100.0) return;
@@ -1782,10 +1803,8 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
     }
     if (rb) {
         // scale about its centre and keep the circle vertically centred in the pill
-        CGFloat ty = 0.0;
-        if (rb.superview) ty = CGRectGetHeight(rb.superview.bounds) * 0.5 - rb.center.y;
-        if (fabs(ty) > 6.0) ty = 0.0;
-        rb.transform = CGAffineTransformMake(0.82, 0, 0, 0.82, 0, ty);
+        objc_setAssociatedObject(rb, kPACFocusRBKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        PACCFocusApplyRB(rb);
         static NSString *lastRB;
         NSMutableString *d = [NSMutableString string];
         for (UIView *sv in rb.subviews) [d appendFormat:@"%@ %@ | ", NSStringFromClass(sv.class), NSStringFromCGRect(sv.frame)];

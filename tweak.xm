@@ -82,6 +82,9 @@ static BOOL PACCGridEdges(UIWindow *win, CGFloat *left, CGFloat *right) {
     *left = lo; *right = hi;
     return YES;
 }
+static BOOL PACCIsClosingNow(void);
+static CGFloat gPACCStatusInsetFactor = 1.0;
+static void PACCRelayoutStatusBars(void);
 %hook _UIStatusBarForegroundView
 - (void)layoutSubviews {
     %orig;
@@ -92,12 +95,15 @@ static BOOL PACCGridEdges(UIWindow *win, CGFloat *left, CGFloat *right) {
     }
     UIWindow *win = me.window;
     if (!inCC || !win) return;
+    BOOL closing = PACCIsClosingNow();
     BOOL on = gEnabled && !PACCLandscapeNow();
     CGFloat w = CGRectGetWidth(me.bounds);
+    // The measured content extent jumps around while the bar animates (log: 74..214, 8..181, 288..288, dx -80..+39), so the
+    // untransformed content edges are learned once, from a settled state (left items start near the left screen edge, right
+    // items end near the right one), then reused.
+    static CGFloat sLeftBase = -1, sRightBase = -1;
     CGFloat gl = 0, gr = 0;
     BOOL haveGrid = on && PACCGridEdges(win, &gl, &gr);
-    static NSString *lastDump;
-    NSMutableString *dump = [NSMutableString string];
     for (UIView *r in me.subviews) {
         CGFloat rw = CGRectGetWidth(r.bounds);
         if (rw < 20.0 || rw > w * 0.8) { if (!CGAffineTransformIsIdentity(r.transform)) r.transform = CGAffineTransformIdentity; continue; }
@@ -108,18 +114,35 @@ static BOOL PACCGridEdges(UIWindow *win, CGFloat *left, CGFloat *right) {
             PACCStatusLeafExtent(r, win, &mn, &mx);
             if (mx >= mn) {
                 CGFloat baseMin = mn - r.transform.tx, baseMax = mx - r.transform.tx;
-                if (haveGrid) dx = leftSide ? (gl + kPACCStatusInset - baseMin) : (gr - kPACCStatusInset - baseMax);
-                else dx = leftSide ? 34.0 : -34.0;
-                dx = MAX(-80.0, MIN(80.0, dx));
-                [dump appendFormat:@"%@ side%d content %.1f..%.1f grid %.1f..%.1f dx %.1f | ", NSStringFromClass(r.class), leftSide, baseMin, baseMax, haveGrid ? gl : -1, haveGrid ? gr : -1, dx];
+                if (leftSide && baseMin > 0.0 && baseMin < 24.0 && (mx - mn) > 40.0) sLeftBase = baseMin;
+                if (!leftSide && baseMax > w - 24.0 && baseMax <= w + 1.0 && (mx - mn) > 40.0) sRightBase = baseMax;
             }
+            CGFloat lb = sLeftBase >= 0 ? sLeftBase : 8.0, rb = sRightBase >= 0 ? sRightBase : w - 16.0;
+            if (haveGrid) dx = leftSide ? (gl + kPACCStatusInset - lb) : (gr - kPACCStatusInset - rb);
+            else dx = leftSide ? 34.0 : -34.0;
+            dx = MAX(-60.0, MIN(60.0, dx));
+            if (closing) dx *= MAX(0.0, MIN(1.0, gPACCStatusInsetFactor));
         }
         CGAffineTransform t = CGAffineTransformMakeTranslation(dx, 0);
         if (!CGAffineTransformEqualToTransform(r.transform, t)) r.transform = t;
     }
-    if (dump.length && ![dump isEqualToString:lastDump]) { lastDump = [dump copy]; PACCSizeLog([@"statusbar fg: " stringByAppendingString:dump]); }
+    static NSString *lastLine;
+    NSString *line = [NSString stringWithFormat:@"statusbar fg: leftBase %.1f rightBase %.1f grid %.1f..%.1f", sLeftBase, sRightBase, haveGrid ? gl : -1, haveGrid ? gr : -1];
+    if (![line isEqualToString:lastLine]) { lastLine = line; PACCSizeLog(line); }
 }
 %end
+
+static void PACCRelayoutStatusBars(void) {
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
+        NSUInteger n = 0;
+        while (q.count && n++ < 400) {
+            UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+            if ([NSStringFromClass(v.class) isEqualToString:@"_UIStatusBarForegroundView"]) { [v setNeedsLayout]; [v layoutIfNeeded]; continue; }
+            [q addObjectsFromArray:v.subviews];
+        }
+    }
+}
 
 %hook CCUIModuleCollectionView
 - (void)setFrame:(CGRect)frame {
@@ -254,6 +277,7 @@ static void PACCDumpOverlayMethods(void) {
 
 static NSInteger gPACCLastStable = 0;
 static BOOL gPACCClosingNow = NO;
+static BOOL PACCIsClosingNow(void) { return gPACCClosingNow; }
 #define kPACCLandExtra 420.0
 #define kPACCLandExtraLandscape 140.0 // landscape screen is only ~375pt tall, so a smaller extra drop is enough
 
@@ -273,6 +297,8 @@ static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGF
     if (p >= 0.999) return t;
     if (p < 0.0) p = 0.0;
     CGFloat extra = (CGFloat)((1.0 - p) * (land ? kPACCLandExtraLandscape : kPACCLandExtra));
+    gPACCStatusInsetFactor = (CGFloat)p; // status bar inset follows the same close progress as the landing
+    PACCRelayoutStatusBars();
     if (gPACCTfLogCount < 40) {
         gPACCTfLogCount++;
         PACCSizeLog([NSString stringWithFormat:@"slideTransform%@ p %.2f ty %.1f + %.1f", land ? @"(land)" : @"", p, t.ty, extra]);
@@ -698,7 +724,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     BOOL closing = (state == 3 && gPACCLastStable == 1 && !(lastState && lastState.integerValue == 3));
     gPACCClosingNow = ((state == 2 || state == 3) && gPACCLastStable == 1);
     if (state == 0 || state == 1) PACCResetRestFixAll();
-    if (state == 0 || state == 1) { gPACCLastStable = state; gPACCClosingNow = NO; gPACCTfLogCount = 0; }
+    if (state == 0 || state == 1) { gPACCLastStable = state; gPACCClosingNow = NO; gPACCTfLogCount = 0; gPACCStatusInsetFactor = 1.0; }
     gPACCPState = state;
     PACCDumpOverlayMethods();
     PACCInstallProviderHook();
