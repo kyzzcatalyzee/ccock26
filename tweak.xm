@@ -95,15 +95,13 @@ static void PACCRelayoutStatusBars(void);
     }
     UIWindow *win = me.window;
     if (!inCC || !win) return;
-    BOOL closing = PACCIsClosingNow();
     BOOL on = gEnabled && !PACCLandscapeNow();
+    BOOL closing = PACCIsClosingNow();
     CGFloat w = CGRectGetWidth(me.bounds);
-    // The measured content extent jumps around while the bar animates (log: 74..214, 8..181, 288..288, dx -80..+39), so the
-    // untransformed content edges are learned once, from a settled state (left items start near the left screen edge, right
-    // items end near the right one), then reused.
-    static CGFloat sLeftBase = -1, sRightBase = -1;
     CGFloat gl = 0, gr = 0;
     BOOL haveGrid = on && PACCGridEdges(win, &gl, &gr);
+    static NSString *lastDump;
+    NSMutableString *dump = [NSMutableString string];
     for (UIView *r in me.subviews) {
         CGFloat rw = CGRectGetWidth(r.bounds);
         if (rw < 20.0 || rw > w * 0.8) { if (!CGAffineTransformIsIdentity(r.transform)) r.transform = CGAffineTransformIdentity; continue; }
@@ -114,21 +112,17 @@ static void PACCRelayoutStatusBars(void);
             PACCStatusLeafExtent(r, win, &mn, &mx);
             if (mx >= mn) {
                 CGFloat baseMin = mn - r.transform.tx, baseMax = mx - r.transform.tx;
-                if (leftSide && baseMin > 0.0 && baseMin < 24.0 && (mx - mn) > 40.0) sLeftBase = baseMin;
-                if (!leftSide && baseMax > w - 24.0 && baseMax <= w + 1.0 && (mx - mn) > 40.0) sRightBase = baseMax;
+                if (haveGrid) dx = leftSide ? (gl + kPACCStatusInset - baseMin) : (gr - kPACCStatusInset - baseMax);
+                else dx = leftSide ? 34.0 : -34.0;
+                dx = MAX(-80.0, MIN(80.0, dx));
+                if (closing) dx *= MAX(0.0, MIN(1.0, gPACCStatusInsetFactor));
+                [dump appendFormat:@"%@ side%d content %.1f..%.1f grid %.1f..%.1f dx %.1f | ", NSStringFromClass(r.class), leftSide, baseMin, baseMax, haveGrid ? gl : -1, haveGrid ? gr : -1, dx];
             }
-            CGFloat lb = sLeftBase >= 0 ? sLeftBase : 8.0, rb = sRightBase >= 0 ? sRightBase : w - 16.0;
-            if (haveGrid) dx = leftSide ? (gl + kPACCStatusInset - lb) : (gr - kPACCStatusInset - rb);
-            else dx = leftSide ? 34.0 : -34.0;
-            dx = MAX(-60.0, MIN(60.0, dx));
-            if (closing) dx *= MAX(0.0, MIN(1.0, gPACCStatusInsetFactor));
         }
         CGAffineTransform t = CGAffineTransformMakeTranslation(dx, 0);
         if (!CGAffineTransformEqualToTransform(r.transform, t)) r.transform = t;
     }
-    static NSString *lastLine;
-    NSString *line = [NSString stringWithFormat:@"statusbar fg: leftBase %.1f rightBase %.1f grid %.1f..%.1f", sLeftBase, sRightBase, haveGrid ? gl : -1, haveGrid ? gr : -1];
-    if (![line isEqualToString:lastLine]) { lastLine = line; PACCSizeLog(line); }
+    if (dump.length && ![dump isEqualToString:lastDump]) { lastDump = [dump copy]; PACCSizeLog([@"statusbar fg: " stringByAppendingString:dump]); }
 }
 %end
 
