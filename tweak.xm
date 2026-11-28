@@ -115,7 +115,7 @@ static void PACCRelayoutStatusBars(void);
                 if (haveGrid) dx = leftSide ? (gl + kPACCStatusInset - baseMin) : (gr - kPACCStatusInset - baseMax);
                 else dx = leftSide ? 34.0 : -34.0;
                 dx = MAX(-80.0, MIN(80.0, dx));
-                if (closing) dx *= MAX(0.0, MIN(1.0, gPACCStatusInsetFactor));
+                if (closing) dx = 0.0; // closing: items stay at the stock positions (no inset), nothing animated by the tweak
                 [dump appendFormat:@"%@ side%d content %.1f..%.1f grid %.1f..%.1f dx %.1f | ", NSStringFromClass(r.class), leftSide, baseMin, baseMax, haveGrid ? gl : -1, haveGrid ? gr : -1, dx];
             }
         }
@@ -125,6 +125,51 @@ static void PACCRelayoutStatusBars(void);
     if (dump.length && ![dump isEqualToString:lastDump]) { lastDump = [dump copy]; PACCSizeLog([@"statusbar fg: " stringByAppendingString:dump]); }
 }
 %end
+
+// Diagnostics only (no behaviour): while Control Center closes, log what the stock close does to the CCUIStatusBar (frame, layer
+// transform, on-screen position, alpha, region offsets and ancestors) to find the transform to hook for the landing position.
+static CADisplayLink *gPACCSBDiagLink = nil;
+static CFTimeInterval gPACCSBDiagStart = 0.0;
+@interface PACCSBDiag : NSObject
++ (void)tick:(CADisplayLink *)l;
+@end
+@implementation PACCSBDiag
++ (void)tick:(CADisplayLink *)l {
+    CFTimeInterval now = CACurrentMediaTime();
+    if (!PACCIsClosingNow() || now - gPACCSBDiagStart > 2.0) { [l invalidate]; gPACCSBDiagLink = nil; return; }
+    static CFTimeInterval last = 0;
+    if (now - last < 0.04) return;
+    last = now;
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
+        NSUInteger n = 0;
+        while (q.count && n++ < 500) {
+            UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+            if ([NSStringFromClass(v.class) isEqualToString:@"CCUIStatusBar"]) {
+                CALayer *pl = v.layer.presentationLayer ?: v.layer;
+                CGRect pr = [pl convertRect:pl.bounds toLayer:w.layer];
+                NSMutableString *chain = [NSMutableString string];
+                for (UIView *a = v.superview; a && chain.length < 400; a = a.superview) [chain appendFormat:@"%@ a%.2f t%.1f/%.1f > ", NSStringFromClass(a.class), a.alpha, a.layer.presentationLayer ? a.layer.presentationLayer.affineTransform.tx : a.transform.tx, a.layer.presentationLayer ? a.layer.presentationLayer.affineTransform.ty : a.transform.ty];
+                PACCSizeLog([NSString stringWithFormat:@"sbdiag t%.2f win %@ bar f%@ tf %@ onscreen %@ alpha %.2f chain %@", now - gPACCSBDiagStart, NSStringFromClass(w.class), NSStringFromCGRect(v.frame), NSStringFromCGAffineTransform(v.layer.affineTransform), NSStringFromCGRect(pr), pl.opacity, chain]);
+                continue;
+            }
+            if ([NSStringFromClass(v.class) isEqualToString:@"_UIStatusBarForegroundView"]) {
+                NSMutableString *rs = [NSMutableString string];
+                for (UIView *r in v.subviews) [rs appendFormat:@"tx %.1f | ", r.layer.presentationLayer ? r.layer.presentationLayer.affineTransform.tx : r.transform.tx];
+                PACCSizeLog([NSString stringWithFormat:@"sbdiag fg %@ regions %@", NSStringFromCGAffineTransform(v.layer.affineTransform), rs]);
+                continue;
+            }
+            [q addObjectsFromArray:v.subviews];
+        }
+    }
+}
+@end
+static void PACCStartSBDiag(void) {
+    if (gPACCSBDiagLink) return;
+    gPACCSBDiagStart = CACurrentMediaTime();
+    gPACCSBDiagLink = [CADisplayLink displayLinkWithTarget:PACCSBDiag.class selector:@selector(tick:)];
+    [gPACCSBDiagLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
 
 static void PACCRelayoutStatusBars(void) {
     for (UIWindow *w in UIApplication.sharedApplication.windows) {
@@ -273,32 +318,6 @@ static NSInteger gPACCLastStable = 0;
 static BOOL gPACCClosingNow = NO;
 static BOOL PACCIsClosingNow(void) { return gPACCClosingNow; }
 
-// Top-gesture phones never go through the slide-up provider (log: no "slideTransform" lines), so the status bar inset follows the
-// real close motion instead: every frame while closing, the overlay content's on-screen displacement (the same sample the close
-// landing uses) shrinks the inset, 0 pt moved = full inset, 100 pt moved = none.
-static CADisplayLink *gPACCStatusLink = nil;
-static __weak UIViewController *gPACCStatusOverlay = nil;
-@interface PACCStatusTicker : NSObject
-+ (void)tick:(CADisplayLink *)l;
-@end
-@implementation PACCStatusTicker
-+ (void)tick:(CADisplayLink *)l {
-    UIViewController *o = gPACCStatusOverlay;
-    if (!o || !gPACCClosingNow) { [l invalidate]; gPACCStatusLink = nil; gPACCStatusInsetFactor = 1.0; PACCRelayoutStatusBars(); return; }
-    CGFloat d = fabs(PACCSampleCloseDirection(o));
-    gPACCStatusInsetFactor = MAX(0.0, MIN(1.0, 1.0 - d / 100.0));
-    PACCRelayoutStatusBars();
-    static CFTimeInterval lastLog = 0;
-    CFTimeInterval now = CACurrentMediaTime();
-    if (now - lastLog > 0.06) { lastLog = now; PACCSizeLog([NSString stringWithFormat:@"statusinset tick d %.1f factor %.2f pstate %ld", d, gPACCStatusInsetFactor, (long)gPACCLastStable]); }
-}
-@end
-static void PACCStartStatusTicker(UIViewController *o) {
-    if (gPACCStatusLink) return;
-    gPACCStatusOverlay = o;
-    gPACCStatusLink = [CADisplayLink displayLinkWithTarget:PACCStatusTicker.class selector:@selector(tick:)];
-    [gPACCStatusLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-}
 #define kPACCLandExtra 420.0
 #define kPACCLandExtraLandscape 140.0 // landscape screen is only ~375pt tall, so a smaller extra drop is enough
 
@@ -742,7 +761,8 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     if (stateChanged) PACCSizeLog([NSString stringWithFormat:@"pstate %ld -> %ld alpha %.2f", (long)(lastState ? lastState.integerValue : -1), (long)state, overlay.view.alpha]);
     BOOL closing = (state == 3 && gPACCLastStable == 1 && !(lastState && lastState.integerValue == 3));
     gPACCClosingNow = ((state == 2 || state == 3) && gPACCLastStable == 1);
-    if (gPACCClosingNow) PACCStartStatusTicker(overlay);
+    if (stateChanged) PACCRelayoutStatusBars();
+    if (gPACCClosingNow) PACCStartSBDiag();
     if (state == 0 || state == 1) PACCResetRestFixAll();
     if (state == 0 || state == 1) { gPACCLastStable = state; gPACCClosingNow = NO; gPACCTfLogCount = 0; gPACCStatusInsetFactor = 1.0; }
     gPACCPState = state;

@@ -1751,6 +1751,7 @@ static void PACRestoreModuleRadius(UIViewController *m) {
 static const void *kPACFocusLabelKey = &kPACFocusLabelKey;
 static BOOL gPACFocusInStyle = NO;
 static BOOL PACCIsFocusLabel(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) boolValue]; }
+static BOOL PACCIsFocusTitle(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) integerValue] == 2; }
 static void PACCFocusAppendChevron(UILabel *title) {
     NSAttributedString *cur = title.attributedText;
     if (!cur.length || [cur.string containsString:@"\uFFFC"]) return;
@@ -1798,7 +1799,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
     while (q.count && n++ < 60) {
         UIView *x = q.firstObject; [q removeObjectAtIndex:0];
         if ([NSStringFromClass(x.class) isEqualToString:@"CCUILabeledRoundButton"]) { rb = x; continue; }
-        if ([x isKindOfClass:UILabel.class] && !x.hidden && x.alpha > 0.5 && ((UILabel *)x).text.length) [labels addObject:x];
+        if ([x isKindOfClass:UILabel.class] && !x.hidden) [labels addObject:x]; // text may still be empty right after a reopen, so no text filter
         [q addObjectsFromArray:x.subviews];
     }
     if (rb) {
@@ -1814,8 +1815,10 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
     [labels sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) { return a.frame.origin.y < b.frame.origin.y ? NSOrderedAscending : NSOrderedDescending; }];
     for (NSUInteger i = 0; i < labels.count; i++) {
         UILabel *l = (UILabel *)labels[i];
-        if (!PACCIsFocusLabel(l)) {
-            objc_setAssociatedObject(l, kPACFocusLabelKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        BOOL had = PACCIsFocusLabel(l);
+        // role 2 = title (top label, gets the chevron whenever its text is set), role 1 = the rest
+        objc_setAssociatedObject(l, kPACFocusLabelKey, i == 0 ? @2 : @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!had) {
             CGRect f = l.frame; f.origin.x -= 5.0;
             gPACFocusInStyle = YES; l.frame = f; gPACFocusInStyle = NO;
         }
@@ -1830,11 +1833,11 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
 }
 - (void)setText:(NSString *)text {
     %orig;
-    if (!gPACFocusInStyle && PACCIsFocusLabel(self) && ![objc_getAssociatedObject(self, kPACFocusLabelKey) isEqual:@2]) PACCFocusAppendChevron(self);
+    if (!gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)setAttributedText:(NSAttributedString *)text {
     %orig;
-    if (!gPACFocusInStyle && PACCIsFocusLabel(self)) PACCFocusAppendChevron(self);
+    if (!gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 %end
 
