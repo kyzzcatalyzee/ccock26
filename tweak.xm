@@ -192,7 +192,10 @@ static void PACCDumpBarItems(NSString *tag) {
                         [d appendFormat:@"%@ x%.0f..%.0f y%.0f a%.2f | ", NSStringFromClass(x.class), CGRectGetMinX(r), CGRectGetMaxX(r), CGRectGetMinY(r), x.alpha];
                     [q2 addObjectsFromArray:x.subviews];
                 }
-                PACCSizeLog([NSString stringWithFormat:@"baritems %@ %@ win %@: %@", tag, ccw ? @"CC" : @"REAL", NSStringFromClass(w.class), d]);
+                NSMutableString *chain = [NSMutableString string];
+                CGFloat eff = 1.0;
+                for (UIView *a = v; a && a != w; a = a.superview) { eff *= a.alpha; [chain appendFormat:@"%@(a%.2f%@) < ", NSStringFromClass(a.class), a.alpha, a.hidden ? @" H" : @""]; }
+                PACCSizeLog([NSString stringWithFormat:@"baritems %@ %@ win %@ eff %.2f chain %@ items: %@", tag, ccw ? @"CC" : @"REAL", NSStringFromClass(w.class), eff, chain, d]);
                 continue;
             }
             [q addObjectsFromArray:v.subviews];
