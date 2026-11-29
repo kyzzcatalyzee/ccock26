@@ -1779,19 +1779,18 @@ static UIImage *PACCFocusChevronImage(void) {
 static const void *kPACFocusBaseXKey = &kPACFocusBaseXKey;
 // 0.8.146 (log): the title still flipped 72 <-> 77 although setFrame/setCenter are hooked (the stock layout writes the frame by some other
 // route). The stock x is remembered when the label is flagged and every hook call puts the label back on stock x - 5.
+static const void *kPACFocusSeenXKey = &kPACFocusSeenXKey;
 static void PACCFocusEnforceShift(UILabel *l) {
+    if (!l.superview) return;
+    // log 0.8.147: the title ('Zilvynn') has no stored stock x and flips 72 <-> 77, and 'New Focus' got a base of 0 (48 -> -5). The stock x of
+    // a title is the biggest x it is ever seen at (77); a stored base is only trusted when it is within 12pt of the current x.
+    CGFloat cx = CGRectGetMinX(l.frame);
+    NSNumber *seen = objc_getAssociatedObject(l, kPACFocusSeenXKey);
+    if (!seen || cx > seen.doubleValue) { seen = @(cx); objc_setAssociatedObject(l, kPACFocusSeenXKey, seen, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
     NSNumber *bx = objc_getAssociatedObject(l, kPACFocusBaseXKey);
-    if (!bx || !l.superview) return;
-    CGFloat want = bx.doubleValue - 5.0;
-    if (fabs(CGRectGetMinX(l.frame) - want) < 0.5) return;
-    static int dbgN = 0;
-    if (dbgN++ < 12) {
-        // who put it back on the stock x? (the writer is not setFrame/setCenter): log the call stack that is running now
-        NSArray *cs = [NSThread callStackSymbols];
-        NSMutableString *st = [NSMutableString string];
-        for (NSUInteger i = 1; i < MIN((NSUInteger)10, cs.count); i++) [st appendFormat:@"%@ ; ", cs[i]];
-        PACCSizeLog([NSString stringWithFormat:@"focus shift fix x %.1f -> %.1f stack %@", CGRectGetMinX(l.frame), want, st]);
-    }
+    CGFloat base = (bx && fabs(bx.doubleValue - cx) <= 12.0) ? bx.doubleValue : seen.doubleValue;
+    CGFloat want = base - 5.0;
+    if (fabs(cx - want) < 0.5 || fabs(cx - want) > 12.0) return;
     CGRect f = l.frame; f.origin.x = want;
     BOOL was = gPACFocusInStyle; gPACFocusInStyle = YES; l.frame = f; gPACFocusInStyle = was;
 }
@@ -1838,7 +1837,6 @@ static void PACCFocusAppendChevron(UILabel *any) {
     BOOL carousel = NO;
     if (cur.textAlignment == NSTextAlignmentCenter || cur.textAlignment == NSTextAlignmentRight) cur.textAlignment = NSTextAlignmentLeft;
     PACCFocusEnforceShift(cur);
-    PACCFocusEnforceShift(any);
     NSString *t = cur.attributedText.string.length ? cur.attributedText.string : cur.text;
     if (!t.length) return;
     UIImageView *iv = objc_getAssociatedObject(host, kPACFocusChevronKey);
