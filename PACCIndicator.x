@@ -463,7 +463,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         CATransform3D sub = PACCDesiredTransform(cv.layer.sublayerTransform, cv, PACCLandShiftNow(), y);
         cv.layer.sublayerTransform = sub;
         cv.layer.transform = CATransform3DIdentity;
-        PACCSetJellyModules(cv, 1.0 - stretch * 0.4, 1.0 + stretch);
+        { CGFloat u = 1.0 - stretch * 0.5; PACCSetJellyModules(cv, u, u); } // 0.8.159: uniform per-module scale (a y-only squash made the glass round)
         [CATransaction commit];
         return;
     }
@@ -689,7 +689,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     collection.view.layer.sublayerTransform = target;
     if (self.scrubbingActive) {
         collection.view.layer.transform = CATransform3DIdentity;
-        PACCSetJellyModules(collection.view, self.jelloScaleX, self.jelloScaleY);
+        { CGFloat u = MIN(1.0, MIN(self.jelloScaleX, 1.0 / MAX(0.5, self.jelloScaleY))); PACCSetJellyModules(collection.view, u, u); }
         collection.view.alpha = self.heldAlphaFactor;
     } else {
         collection.view.layer.transform = CATransform3DIdentity;
@@ -890,7 +890,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CGFloat heldX = 1.0, heldY = 1.0;
     (void)fromTrans;
     heldX = scrubJX; heldY = scrubJY;
-    if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.89; heldY = 1.10; }
+    if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.95; heldY = 0.95; }
     for (UIView *jv in collection.view.subviews) [jv.layer removeAnimationForKey:@"PAnimJelly"];
     PACCAddJellyModules(collection.view, heldX, heldY, 0.2);
 
