@@ -1766,6 +1766,8 @@ static void PACCFocusAppendChevron(UILabel *title) {
     [as appendAttributedString:[NSAttributedString attributedStringWithAttachment:att]];
     gPACFocusInStyle = YES;
     title.attributedText = as;
+    CGSize need = [title sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(title.bounds))];
+    if (need.width > CGRectGetWidth(title.bounds) + 0.5) { CGRect f = title.frame; f.size.width = ceil(need.width); title.frame = f; }
     gPACFocusInStyle = NO;
 }
 static const void *kPACFocusRBKey = &kPACFocusRBKey;
@@ -1819,6 +1821,13 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         for (UILabel *l in (NSArray<UILabel *> *)labels) [ld appendFormat:@"'%@' f%@ a%.2f cls %@ att%d | ", l.text ?: @"", NSStringFromCGRect(l.frame), l.alpha, NSStringFromClass(l.class), (int)(l.attributedText.length ? [l.attributedText.string containsString:@"\uFFFC"] : 0)];
         NSString *ln = [@"focus labels: " stringByAppendingString:ld];
         if (![ln isEqualToString:lastLbl]) { lastLbl = ln; PACCSizeLog(ln); }
+    }
+    {
+        // The module also holds the hidden label list of every Focus mode (log: 18.9pt high, 278/190/30pt wide, x 63-68) next to the
+        // two real rows (title and status, 14.5pt high). Only the real rows take part, otherwise the chevron ends up on a hidden label.
+        NSMutableArray<UIView *> *real = [NSMutableArray array];
+        for (UIView *l in labels) if (CGRectGetHeight(l.frame) < 17.0) [real addObject:l];
+        if (real.count) [labels setArray:real];
     }
     for (NSUInteger i = 0; i < labels.count; i++) {
         UILabel *l = (UILabel *)labels[i];

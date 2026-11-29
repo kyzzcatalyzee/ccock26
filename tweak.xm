@@ -797,7 +797,8 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     BOOL closing = (state == 3 && gPACCLastStable == 1 && !(lastState && lastState.integerValue == 3));
     gPACCClosingNow = ((state == 2 || state == 3) && gPACCLastStable == 1);
     if (stateChanged) PACCRelayoutStatusBars();
-    if (stateChanged && (state == 2 || state == 3) && gPACCLastStable == 0) PACCDumpBarItemsOpening();
+    // opening shows up as 0 -> 1 in the log (pstate 0 -> 1), or as 2/3 while the user pulls it open
+    if (stateChanged && (((state == 2 || state == 3) && gPACCLastStable == 0) || (state == 1 && lastState && lastState.integerValue == 0))) PACCDumpBarItemsOpening();
     if (gPACCClosingNow) PACCStartSBDiag();
     if (state == 0 || state == 1) PACCResetRestFixAll();
     if (state == 0 || state == 1) { gPACCLastStable = state; gPACCClosingNow = NO; gPACCTfLogCount = 0; gPACCStatusLand = 0.0; }
