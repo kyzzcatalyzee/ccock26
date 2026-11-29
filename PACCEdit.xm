@@ -1817,6 +1817,7 @@ static void PACCFocusAppendChevron(UILabel *any) {
     }
     if (!cur || !collapsed) return; // no visible title during a transition: leave the chevron where it is
     BOOL carousel = NO;
+    if (cur.textAlignment == NSTextAlignmentCenter || cur.textAlignment == NSTextAlignmentRight) cur.textAlignment = NSTextAlignmentLeft;
     NSString *t = cur.attributedText.string.length ? cur.attributedText.string : cur.text;
     if (!t.length) return;
     UIImageView *iv = objc_getAssociatedObject(host, kPACFocusChevronKey);
@@ -1832,22 +1833,32 @@ static void PACCFocusAppendChevron(UILabel *any) {
     }
     iv.tintColor = [UIColor colorWithWhite:1.0 alpha:0.7];
     CGSize sz = iv.image.size;
-    const CGFloat gap = 5.0, rightPad = 10.0;
-    CGFloat h = MAX(CGRectGetHeight(cur.bounds), 1.0);
-    CGFloat full = ceil([cur sizeThatFits:CGSizeMake(CGFLOAT_MAX, h)].width);
-    CGFloat avail = CGRectGetWidth(host.bounds) - CGRectGetMinX(cur.frame) - sz.width - gap - rightPad;
-    CGFloat w = MAX(20.0, MIN(full, avail));
-    if (fabs(CGRectGetWidth(cur.frame) - w) > 0.5 && CGRectGetWidth(cur.frame) > w + 0.5) {
-        cur.numberOfLines = 1;
-        cur.lineBreakMode = NSLineBreakByTruncatingTail;
-    }
-    // alignment-aware end of the drawn text inside the label frame
-    CGFloat fw = CGRectGetWidth(cur.frame), tw = MIN(full, fw), endX;
-    if (cur.textAlignment == NSTextAlignmentCenter) endX = CGRectGetMinX(cur.frame) + (fw + tw) * 0.5;
-    else if (cur.textAlignment == NSTextAlignmentRight) endX = CGRectGetMaxX(cur.frame);
-    else endX = CGRectGetMinX(cur.frame) + tw;
+    const CGFloat gap = 5.0;
+    // 0.8.140: the label keeps its stock line count/truncation (nothing is changed on it). The end of the LAST drawn line is measured with
+    // TextKit using the label's own width, font and alignment, so the chevron sits right beside the text, also when it wraps to 2 lines.
+    CGFloat fw = CGRectGetWidth(cur.bounds), fh = CGRectGetHeight(cur.bounds);
+    NSAttributedString *as = cur.attributedText.length ? cur.attributedText : [[NSAttributedString alloc] initWithString:t attributes:@{NSFontAttributeName: cur.font}];
+    NSMutableAttributedString *mas = [as mutableCopy];
+    NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
+    ps.alignment = cur.textAlignment;
+    ps.lineBreakMode = NSLineBreakByWordWrapping;
+    [mas addAttribute:NSParagraphStyleAttributeName value:ps range:NSMakeRange(0, mas.length)];
+    NSTextStorage *ts = [[NSTextStorage alloc] initWithAttributedString:mas];
+    NSLayoutManager *lm = [NSLayoutManager new];
+    NSTextContainer *tc = [[NSTextContainer alloc] initWithSize:CGSizeMake(fw, CGFLOAT_MAX)];
+    tc.lineFragmentPadding = 0;
+    tc.maximumNumberOfLines = cur.numberOfLines;
+    tc.lineBreakMode = cur.lineBreakMode;
+    [lm addTextContainer:tc]; [ts addLayoutManager:lm];
+    [lm ensureLayoutForTextContainer:tc];
+    NSRange gr = [lm glyphRangeForTextContainer:tc];
+    CGRect lastUsed = CGRectZero, allUsed = [lm usedRectForTextContainer:tc];
+    if (gr.length) lastUsed = [lm lineFragmentUsedRectForGlyphAtIndex:NSMaxRange(gr) - 1 effectiveRange:NULL];
+    CGFloat vOff = MAX(0.0, (fh - allUsed.size.height) * 0.5);
+    CGFloat endX = CGRectGetMinX(cur.frame) + CGRectGetMaxX(lastUsed);
+    CGFloat midY = CGRectGetMinY(cur.frame) + vOff + CGRectGetMidY(lastUsed);
     CGFloat ix = MIN(endX + gap, CGRectGetWidth(host.bounds) - sz.width - 2.0);
-    CGRect cf = CGRectMake(ix, CGRectGetMidY(cur.frame) - sz.height * 0.5, sz.width, sz.height);
+    CGRect cf = CGRectMake(ix, midY - sz.height * 0.5, sz.width, sz.height);
     if (!CGRectEqualToRect(iv.frame, cf)) iv.frame = cf;
     iv.alpha = cur.alpha;
     iv.hidden = cur.hidden;
@@ -1953,6 +1964,11 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
 }
 
 %hook UILabel
+- (void)setTextAlignment:(NSTextAlignment)a {
+    // Focus 2x1 texts stay left aligned (stock sometimes sets them centered, which put the text in the middle of the module)
+    if (gEnabled && PACCIsFocusTitle((UILabel *)self) && a != NSTextAlignmentLeft && a != NSTextAlignmentNatural) a = NSTextAlignmentLeft;
+    %orig(a);
+}
 - (void)setFrame:(CGRect)frame {
     { NSInteger rl = PACCFocusRole(self); if (!gPACFocusInStyle && (rl == 1 || rl == 2 || rl == 3)) frame.origin.x -= 5.0; }
     %orig(frame);
