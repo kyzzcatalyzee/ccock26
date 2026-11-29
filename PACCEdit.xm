@@ -1799,7 +1799,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
     while (q.count && n++ < 60) {
         UIView *x = q.firstObject; [q removeObjectAtIndex:0];
         if ([NSStringFromClass(x.class) isEqualToString:@"CCUILabeledRoundButton"]) { rb = x; continue; }
-        if ([x isKindOfClass:UILabel.class] && !x.hidden) [labels addObject:x]; // text may still be empty right after a reopen, so no text filter
+        if ([x isKindOfClass:UILabel.class] && !x.hidden && x.alpha > 0.5) [labels addObject:x]; // text may still be empty right after a reopen, so no text filter
         [q addObjectsFromArray:x.subviews];
     }
     if (rb) {
@@ -1813,6 +1813,13 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         if (![line isEqualToString:lastRB]) { lastRB = line; PACCSizeLog(line); }
     }
     [labels sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) { return a.frame.origin.y < b.frame.origin.y ? NSOrderedAscending : NSOrderedDescending; }];
+    {
+        static NSString *lastLbl;
+        NSMutableString *ld = [NSMutableString string];
+        for (UILabel *l in (NSArray<UILabel *> *)labels) [ld appendFormat:@"'%@' f%@ a%.2f cls %@ att%d | ", l.text ?: @"", NSStringFromCGRect(l.frame), l.alpha, NSStringFromClass(l.class), (int)(l.attributedText.length ? [l.attributedText.string containsString:@"\uFFFC"] : 0)];
+        NSString *ln = [@"focus labels: " stringByAppendingString:ld];
+        if (![ln isEqualToString:lastLbl]) { lastLbl = ln; PACCSizeLog(ln); }
+    }
     for (NSUInteger i = 0; i < labels.count; i++) {
         UILabel *l = (UILabel *)labels[i];
         BOOL had = PACCIsFocusLabel(l);

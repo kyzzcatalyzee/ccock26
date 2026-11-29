@@ -172,6 +172,40 @@ static void PACCStartSBDiag(void) {
     [gPACCSBDiagLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 
+// Diagnostics only: structure and on-screen frames of the REAL status bar items (outside Control Center) and of the CC bar items,
+// sampled while Control Center opens, to see which real item (Wi-Fi, signal...) the CC items run into.
+static void PACCDumpBarItems(NSString *tag) {
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        BOOL ccw = [NSStringFromClass(w.class) containsString:@"ControlCenter"];
+        NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
+        NSUInteger n = 0;
+        while (q.count && n++ < 700) {
+            UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+            if ([NSStringFromClass(v.class) isEqualToString:@"_UIStatusBarForegroundView"]) {
+                NSMutableString *d = [NSMutableString string];
+                NSMutableArray<UIView *> *q2 = [NSMutableArray arrayWithArray:v.subviews];
+                NSUInteger m = 0;
+                while (q2.count && m++ < 80) {
+                    UIView *x = q2.firstObject; [q2 removeObjectAtIndex:0];
+                    CGRect r = [x.layer convertRect:x.bounds toLayer:w.layer];
+                    if (x.subviews.count == 0 && !x.hidden && x.alpha > 0.01 && CGRectGetWidth(r) > 1.0)
+                        [d appendFormat:@"%@ x%.0f..%.0f y%.0f a%.2f | ", NSStringFromClass(x.class), CGRectGetMinX(r), CGRectGetMaxX(r), CGRectGetMinY(r), x.alpha];
+                    [q2 addObjectsFromArray:x.subviews];
+                }
+                PACCSizeLog([NSString stringWithFormat:@"baritems %@ %@ win %@: %@", tag, ccw ? @"CC" : @"REAL", NSStringFromClass(w.class), d]);
+                continue;
+            }
+            [q addObjectsFromArray:v.subviews];
+        }
+    }
+}
+static void PACCDumpBarItemsOpening(void) {
+    PACCDumpBarItems(@"open+0");
+    for (NSNumber *d in @[@0.08, @0.2, @0.4, @0.8]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)([d doubleValue] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ PACCDumpBarItems([NSString stringWithFormat:@"open+%.2f", d.doubleValue]); });
+    }
+}
+
 static void PACCRelayoutStatusBars(void) {
     for (UIWindow *w in UIApplication.sharedApplication.windows) {
         NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
@@ -763,6 +797,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     BOOL closing = (state == 3 && gPACCLastStable == 1 && !(lastState && lastState.integerValue == 3));
     gPACCClosingNow = ((state == 2 || state == 3) && gPACCLastStable == 1);
     if (stateChanged) PACCRelayoutStatusBars();
+    if (stateChanged && (state == 2 || state == 3) && gPACCLastStable == 0) PACCDumpBarItemsOpening();
     if (gPACCClosingNow) PACCStartSBDiag();
     if (state == 0 || state == 1) PACCResetRestFixAll();
     if (state == 0 || state == 1) { gPACCLastStable = state; gPACCClosingNow = NO; gPACCTfLogCount = 0; gPACCStatusLand = 0.0; }
