@@ -202,7 +202,7 @@ static void PACCDumpBarItems(NSString *tag) {
         }
     }
 }
-// Open side: while the Control Center bar slides down over the real status bar (CC bar on-screen y still above half its height) the
+// Open side: while the Control Center bar slides down over the real status bar (CC bar on-screen y between -14 and 30) the
 // real bar's trailing items (signal/Wi-Fi/battery, x 321..367 in the log) sit under the CC battery. They step aside to the left by
 // kPACCOpenWifiDodge in one step while the CC bar is over them, and are put back as soon as it has passed. The CC bar's own position
 // is only read; nothing is timed or eased by the tweak.
@@ -247,7 +247,10 @@ static void PACCSetRealTrailingShift(CGFloat tx) {
             if ([NSStringFromClass(v.class) isEqualToString:@"CCUIStatusBar"]) {
                 CALayer *pl = v.layer.presentationLayer ?: v.layer;
                 CGRect pr = [pl convertRect:pl.bounds toLayer:w.layer];
-                BOOL over = CGRectGetMinY(pr) < CGRectGetHeight(pr) * 0.5;
+                // only while the CC items really sit over the real ones: the CC bar starts above the screen (y -31 in the log) and
+                // reaches the real items' row (y ~7..27) a little later, so nothing moves before that
+                CGFloat by = CGRectGetMinY(pr);
+                BOOL over = (by > -14.0 && by < 30.0);
                 PACCSetRealTrailingShift(over ? -kPACCOpenWifiDodge : 0.0);
                 static BOOL lastOver = NO;
                 if (over != lastOver) { lastOver = over; PACCSizeLog([NSString stringWithFormat:@"openavoid y %.1f over %d", CGRectGetMinY(pr), (int)over]); }
