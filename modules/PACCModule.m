@@ -140,6 +140,15 @@ static UIColor *PACCModOnColor(void) {
     [v addSubview:_sub];
     [v addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)]];
     _last = -2;
+#if PACC_KIND == 0
+    _title.text = @"Wi-Fi";
+#elif PACC_KIND == 1
+    _title.text = @"Cellular Data";
+#elif PACC_KIND == 2
+    _title.text = @"Bluetooth";
+#else
+    _title.text = @"Hotspot";
+#endif
     self.view = v;
 }
 
@@ -295,7 +304,7 @@ static UIColor *PACCModOnColor(void) {
     int i = 0;
     for (UIView *v = self.view.superview; v && i < 8; v = v.superview, i++)
         [out appendFormat:@" %@(a%.2f h%d %@)", NSStringFromClass(v.class), v.alpha, v.hidden, NSStringFromCGRect(v.frame)];
-    [out appendFormat:@" | glyph a%.2f img=%d title='%@' fillA %.2f\n", _glyph.alpha, _glyph.image != nil, _title.text, _fill.alpha];
+    [out appendFormat:@" | glyph a%.2f img=%d f%@ title='%@' f%@ h%d a%.2f sub='%@' f%@ fillA %.2f\n", _glyph.alpha, _glyph.image != nil, NSStringFromCGRect(_glyph.frame), _title.text, NSStringFromCGRect(_title.frame), _title.hidden, _title.alpha, _sub.text, NSStringFromCGRect(_sub.frame), _fill.alpha];
     NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"];
     if (!h) { [@"" writeToFile:@"/var/mobile/Library/Preferences/ccock26-crash.log" atomically:NO encoding:NSUTF8StringEncoding error:nil];
               h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"]; }
