@@ -1969,6 +1969,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         CGFloat lh = CGRectGetHeight(l.frame);
         if (CGRectGetWidth(l.frame) >= 150.0 && lh >= 17.0 && lh <= 20.5 && PACCFocusRole(l) == 0) {
             objc_setAssociatedObject(l, kPACFocusLabelKey, @3, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(l, kPACFocusBaseXKey, @(CGRectGetMinX(l.frame)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             CGRect f3 = l.frame; f3.origin.x -= 5.0;
             gPACFocusInStyle = YES; l.frame = f3; gPACFocusInStyle = NO;
         }
@@ -1977,6 +1978,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         UILabel *l = (UILabel *)v;
         if (PACCFocusRole(l) == 0 && l.text.length && !l.hidden && l.alpha > 0.05) {
             objc_setAssociatedObject(l, kPACFocusLabelKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(l, kPACFocusBaseXKey, @(CGRectGetMinX(l.frame)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             CGRect f1 = l.frame; f1.origin.x -= 5.0;
             gPACFocusInStyle = YES; l.frame = f1; gPACFocusInStyle = NO;
         }
