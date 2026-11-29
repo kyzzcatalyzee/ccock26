@@ -1751,7 +1751,9 @@ static void PACRestoreModuleRadius(UIViewController *m) {
 static const void *kPACFocusLabelKey = &kPACFocusLabelKey;
 static BOOL gPACFocusInStyle = NO;
 static BOOL PACCIsFocusLabel(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) boolValue]; }
-static BOOL PACCIsFocusTitle(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) integerValue] == 2; }
+static NSInteger PACCFocusRole(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) integerValue]; }
+// role 1 = other label of the stock layout, 2 = stock title, 3 = label of the Focus mode carousel (278/190pt wide, the one at the lowest y is the current mode)
+static BOOL PACCIsFocusTitle(UILabel *l) { NSInteger r = PACCFocusRole(l); return r == 2 || r == 3; }
 // The chevron is a separate image view living inside the title label (so a reset of the label text can never remove it) and placed
 // right after the end of the title text; the stock text/attributed text is left untouched.
 static const NSInteger kPACFocusChevronTag = 0xF0C5;
@@ -1774,12 +1776,25 @@ static UIImage *PACCFocusChevronImage(void) {
 // The chevron is a sibling of the title label (same container, not a subview of the label, which the log showed is not enough to
 // make it visible), placed right behind the end of the title (label frame is fitted to the text) and mirroring the label's
 // alpha/hidden state.
-static void PACCFocusAppendChevron(UILabel *title) {
-    if (!title || !title.superview) return;
-    NSString *t = title.attributedText.string.length ? title.attributedText.string : title.text;
+static void PACCFocusAppendChevron(UILabel *any) {
+    if (!any || !any.superview) return;
+    UIView *host = any.superview;
+    // 0.8.134 log: the stock title label ('Zilvynn' 77,24 / 'On') is not what is on screen while a mode is active; the visible
+    // title is the label of the mode carousel (x 68, 18.9pt high, 190/278pt wide) at the lowest y. So the chevron follows that label
+    // when the host has carousel labels, and the stock title label otherwise.
+    UILabel *cur = nil;
+    for (UIView *v in host.subviews) {
+        if (![v isKindOfClass:UILabel.class]) continue;
+        UILabel *l = (UILabel *)v;
+        CGFloat lh = CGRectGetHeight(l.frame);
+        if (CGRectGetWidth(l.frame) < 150.0 || lh < 17.0 || lh > 20.5 || !l.text.length) continue;
+        if (!cur || CGRectGetMinY(l.frame) < CGRectGetMinY(cur.frame)) cur = l;
+    }
+    BOOL carousel = (cur != nil);
+    if (!cur) { if (PACCFocusRole(any) != 2) return; cur = any; }
+    NSString *t = cur.attributedText.string.length ? cur.attributedText.string : cur.text;
     if (!t.length) return;
-    UIView *host = title.superview;
-    UIImageView *iv = objc_getAssociatedObject(title, kPACFocusChevronKey);
+    UIImageView *iv = objc_getAssociatedObject(host, kPACFocusChevronKey);
     if (iv && iv.superview != host) { [iv removeFromSuperview]; iv = nil; }
     if (!iv) {
         iv = [[UIImageView alloc] initWithImage:PACCFocusChevronImage()];
@@ -1787,32 +1802,31 @@ static void PACCFocusAppendChevron(UILabel *title) {
         iv.contentMode = UIViewContentModeScaleAspectFit;
         iv.userInteractionEnabled = NO;
         [host addSubview:iv];
-        objc_setAssociatedObject(title, kPACFocusChevronKey, iv, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(host, kPACFocusChevronKey, iv, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         for (UIView *o in [host.subviews copy]) if (o.tag == kPACFocusChevronTag && o != iv) [o removeFromSuperview];
     }
     iv.tintColor = [UIColor colorWithWhite:1.0 alpha:0.7];
     CGSize sz = iv.image.size;
     const CGFloat gap = 5.0, rightPad = 10.0;
-    // fit the label to its text (long names such as "Do Not Disturb" included), never wider than what is left after the chevron
-    title.numberOfLines = 1;
-    title.lineBreakMode = NSLineBreakByTruncatingTail;
-    CGFloat h = MAX(CGRectGetHeight(title.bounds), 1.0);
-    CGFloat full = ceil([title sizeThatFits:CGSizeMake(CGFLOAT_MAX, h)].width);
-    CGFloat avail = CGRectGetWidth(host.bounds) - CGRectGetMinX(title.frame) - sz.width - gap - rightPad;
+    CGFloat h = MAX(CGRectGetHeight(cur.bounds), 1.0);
+    CGFloat full = ceil([cur sizeThatFits:CGSizeMake(CGFLOAT_MAX, h)].width);
+    CGFloat avail = CGRectGetWidth(host.bounds) - CGRectGetMinX(cur.frame) - sz.width - gap - rightPad;
     CGFloat w = MAX(20.0, MIN(full, avail));
-    if (fabs(CGRectGetWidth(title.frame) - w) > 0.5) {
+    if (!carousel && fabs(CGRectGetWidth(cur.frame) - w) > 0.5) {
+        cur.numberOfLines = 1;
+        cur.lineBreakMode = NSLineBreakByTruncatingTail;
         BOOL was = gPACFocusInStyle;
         gPACFocusInStyle = YES;
-        CGRect f = title.frame; f.size.width = w; title.frame = f;
+        CGRect f = cur.frame; f.size.width = w; cur.frame = f;
         gPACFocusInStyle = was;
     }
-    CGRect cf = CGRectMake(CGRectGetMinX(title.frame) + w + gap, CGRectGetMidY(title.frame) - sz.height * 0.5, sz.width, sz.height);
+    CGRect cf = CGRectMake(CGRectGetMinX(cur.frame) + w + gap, CGRectGetMidY(cur.frame) - sz.height * 0.5, sz.width, sz.height);
     if (!CGRectEqualToRect(iv.frame, cf)) iv.frame = cf;
-    iv.alpha = title.alpha;
-    iv.hidden = title.hidden;
+    iv.alpha = cur.alpha;
+    iv.hidden = cur.hidden;
     [host bringSubviewToFront:iv];
     static NSString *lastCh;
-    NSString *chl = [NSString stringWithFormat:@"focus chevron v2 '%@' label %@ iv %@ hidden %d alpha %.2f host %@ hostclip %d", t, NSStringFromCGRect(title.frame), NSStringFromCGRect(iv.frame), (int)iv.hidden, iv.alpha, NSStringFromClass(host.class), (int)host.clipsToBounds];
+    NSString *chl = [NSString stringWithFormat:@"focus chevron v3 %@ '%@' label %@ iv %@ hidden %d alpha %.2f host %@ hostclip %d", carousel ? @"carousel" : @"stock", t, NSStringFromCGRect(cur.frame), NSStringFromCGRect(iv.frame), (int)iv.hidden, iv.alpha, NSStringFromClass(host.class), (int)host.clipsToBounds];
     if (![chl isEqualToString:lastCh]) { lastCh = chl; PACCSizeLog(chl); }
 }
 static const void *kPACFocusRBKey = &kPACFocusRBKey;
@@ -1868,6 +1882,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         NSString *ln = [@"focus labels: " stringByAppendingString:ld];
         if (![ln isEqualToString:lastLbl]) { lastLbl = ln; PACCSizeLog(ln); }
     }
+    NSArray<UIView *> *allLabels = [labels copy];
     {
         // The module also holds a hidden label for every Focus mode (x 68, 190/278pt wide, "Zilvynn", "Gaming"...) and, in other
         // containers, "New Focus" / "Get things done" (log: the chevron landed on those). The real title ("Focus" / the active mode name)
@@ -1888,12 +1903,19 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
             gPACFocusInStyle = YES; l.frame = f; gPACFocusInStyle = NO;
         }
     }
+    for (UIView *v in allLabels) {
+        UILabel *l = (UILabel *)v;
+        CGFloat lh = CGRectGetHeight(l.frame);
+        if (CGRectGetWidth(l.frame) >= 150.0 && lh >= 17.0 && lh <= 20.5 && PACCFocusRole(l) == 0)
+            objc_setAssociatedObject(l, kPACFocusLabelKey, @3, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     if (labels.count) PACCFocusAppendChevron((UILabel *)labels.firstObject);
+    else for (UIView *v in allLabels) if (PACCFocusRole((UILabel *)v) == 3) { PACCFocusAppendChevron((UILabel *)v); break; }
 }
 
 %hook UILabel
 - (void)setFrame:(CGRect)frame {
-    if (!gPACFocusInStyle && PACCIsFocusLabel(self)) frame.origin.x -= 5.0;
+    { NSInteger rl = PACCFocusRole(self); if (!gPACFocusInStyle && (rl == 1 || rl == 2)) frame.origin.x -= 5.0; }
     %orig(frame);
 }
 - (void)setText:(NSString *)text {
@@ -1906,11 +1928,11 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
 }
 - (void)setAlpha:(CGFloat)a {
     %orig;
-    if (gEnabled && PACCIsFocusTitle(self)) { UIImageView *iv = objc_getAssociatedObject(self, kPACFocusChevronKey); if (iv) iv.alpha = a; }
+    if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)setHidden:(BOOL)h {
     %orig;
-    if (gEnabled && PACCIsFocusTitle(self)) { UIImageView *iv = objc_getAssociatedObject(self, kPACFocusChevronKey); if (iv) iv.hidden = h; }
+    if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)setAttributedText:(NSAttributedString *)text {
     %orig;
