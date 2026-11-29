@@ -1784,6 +1784,8 @@ static UIImage *PACCFocusChevronImage(void) {
 static const void *kPACFocusBaseXKey = &kPACFocusBaseXKey;
 // 0.8.146 (log): the title still flipped 72 <-> 77 although setFrame/setCenter are hooked (the stock layout writes the frame by some other
 // route). The stock x is remembered when the label is flagged and every hook call puts the label back on stock x - 5.
+// 0.8.154: the Focus texts stay where the stock puts them (no 5pt shift to the left)
+static const CGFloat kPACFocusShiftX = 0.0;
 static const void *kPACFocusSeenXKey = &kPACFocusSeenXKey;
 static void PACCFocusEnforceShift(UILabel *l) {
     if (!l.superview) return;
@@ -1797,7 +1799,7 @@ static void PACCFocusEnforceShift(UILabel *l) {
     CGFloat want = base - 5.0;
     CGRect f = l.frame;
     BOOL chg = NO;
-    if (fabs(cx - want) >= 0.5 && fabs(cx - want) <= 12.0) { f.origin.x = want; chg = YES; }
+    if (kPACFocusShiftX != 0.0 && fabs(cx - want) >= 0.5 && fabs(cx - want) <= 12.0) { f.origin.x = want; chg = YES; }
     // with the On/Off line gone the title sits in the vertical middle of its container
     CGFloat hh = CGRectGetHeight(l.superview.bounds), wy = (hh - CGRectGetHeight(f)) * 0.5;
     if (hh > 20.0 && hh <= 100.0 && fabs(f.origin.y - wy) >= 0.5 && fabs(f.origin.y - wy) <= 16.0) { f.origin.y = wy; chg = YES; }
@@ -1846,7 +1848,7 @@ static void PACCFocusAppendChevron(UILabel *any) {
     }
     if (!cur || !collapsed) return; // no visible title during a transition: leave the chevron where it is
     BOOL carousel = NO;
-    if (cur.textAlignment == NSTextAlignmentCenter || cur.textAlignment == NSTextAlignmentRight) cur.textAlignment = NSTextAlignmentLeft;
+    // 0.8.154: text alignment is left as the stock sets it (centered)
     PACCFocusEnforceShift(cur);
     NSString *t = cur.attributedText.string.length ? cur.attributedText.string : cur.text;
     if (!t.length) return;
@@ -1977,7 +1979,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         objc_setAssociatedObject(l, kPACFocusLabelKey, i == 0 ? @2 : @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!had) {
             objc_setAssociatedObject(l, kPACFocusBaseXKey, @(CGRectGetMinX(l.frame)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            CGRect f = l.frame; f.origin.x -= 5.0;
+            CGRect f = l.frame; f.origin.x -= kPACFocusShiftX;
             gPACFocusInStyle = YES; l.frame = f; gPACFocusInStyle = NO;
         }
     }
@@ -1987,7 +1989,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         if (CGRectGetWidth(l.frame) >= 150.0 && lh >= 17.0 && lh <= 20.5 && PACCFocusRole(l) == 0) {
             objc_setAssociatedObject(l, kPACFocusLabelKey, @3, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             objc_setAssociatedObject(l, kPACFocusBaseXKey, @(CGRectGetMinX(l.frame)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            CGRect f3 = l.frame; f3.origin.x -= 5.0;
+            CGRect f3 = l.frame; f3.origin.x -= kPACFocusShiftX;
             gPACFocusInStyle = YES; l.frame = f3; gPACFocusInStyle = NO;
         }
     }
@@ -1996,7 +1998,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         if (PACCFocusRole(l) == 0 && l.text.length && !l.hidden && l.alpha > 0.05) {
             objc_setAssociatedObject(l, kPACFocusLabelKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             objc_setAssociatedObject(l, kPACFocusBaseXKey, @(CGRectGetMinX(l.frame)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            CGRect f1 = l.frame; f1.origin.x -= 5.0;
+            CGRect f1 = l.frame; f1.origin.x -= kPACFocusShiftX;
             gPACFocusInStyle = YES; l.frame = f1; gPACFocusInStyle = NO;
         }
     }
@@ -2007,17 +2009,17 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
 %hook UILabel
 - (void)setTextAlignment:(NSTextAlignment)a {
     // Focus 2x1 texts stay left aligned (stock sometimes sets them centered, which put the text in the middle of the module)
-    if (gEnabled && PACCIsFocusTitle((UILabel *)self) && a != NSTextAlignmentLeft && a != NSTextAlignmentNatural) a = NSTextAlignmentLeft;
+    // 0.8.154: no forced alignment any more
     %orig(a);
 }
 - (void)setCenter:(CGPoint)c {
     // log 0.8.141: the title frame flips 72 <-> 77 on every layout; the stock auto layout writes center/bounds (not setFrame), which
     // undid the 5pt shift to the left. The same shift is applied here.
-    { NSInteger rl = PACCFocusRole(self); if (gEnabled && !gPACFocusInStyle && (rl == 1 || rl == 2 || rl == 3)) c.x -= 5.0; }
+    { NSInteger rl = PACCFocusRole(self); if (gEnabled && !gPACFocusInStyle && (rl == 1 || rl == 2 || rl == 3)) c.x -= kPACFocusShiftX; }
     %orig(c);
 }
 - (void)setFrame:(CGRect)frame {
-    { NSInteger rl = PACCFocusRole(self); if (!gPACFocusInStyle && (rl == 1 || rl == 2 || rl == 3)) frame.origin.x -= 5.0; }
+    { NSInteger rl = PACCFocusRole(self); if (!gPACFocusInStyle && (rl == 1 || rl == 2 || rl == 3)) frame.origin.x -= kPACFocusShiftX; }
     %orig(frame);
 }
 - (void)setText:(NSString *)text {
@@ -6005,6 +6007,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
 static NSDictionary *PACCC18GlyphInfo(NSString *mid) {
     NSString *l = mid.lowercaseString;
     if ([l containsString:@"flashlight"]) return @{@"sf": @"flashlight.off.fill", @"sfOn": @"flashlight.on.fill"};
+    if ([l containsString:@"vpn"]) return @{@"draw": @"vpn"};
     if ([l containsString:@"camera"]) return @{@"png": @"camera.fill"};
     if ([l containsString:@"calculator"]) return @{@"png": @"calculator.fill"};
     if ([l containsString:@"alarm"]) return @{@"png": @"alarm.fill"};
@@ -6128,6 +6131,37 @@ static void PACCC18Log(NSString *line) {
     [fh closeFile];
 }
 
+static UIImage *PACCVPNGlyphImage(void) {
+    // globe on a small stand (network symbol) drawn as a template image
+    const CGFloat W = 48.0, H = 52.0;
+    UIImage *img = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(W, H)] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        CGContextRef c = ctx.CGContext;
+        [UIColor.blackColor setStroke]; [UIColor.blackColor setFill];
+        CGPoint g = CGPointMake(W * 0.5, 20.0); CGFloat r = 17.0, lw = 3.2;
+        UIBezierPath *ring = [UIBezierPath bezierPathWithArcCenter:g radius:r startAngle:0 endAngle:2 * M_PI clockwise:YES];
+        ring.lineWidth = lw; [ring stroke];
+        UIBezierPath *mer = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(g.x - r * 0.45, g.y - r, r * 0.9, r * 2)];
+        mer.lineWidth = lw * 0.8; [mer stroke];
+        UIBezierPath *v = [UIBezierPath bezierPath];
+        [v moveToPoint:CGPointMake(g.x, g.y - r)]; [v addLineToPoint:CGPointMake(g.x, g.y + r)];
+        [v moveToPoint:CGPointMake(g.x - r, g.y)]; [v addLineToPoint:CGPointMake(g.x + r, g.y)];
+        v.lineWidth = lw * 0.8; [v stroke];
+        for (int k = -1; k <= 1; k += 2) {
+            CGFloat dy = k * r * 0.5, hw = sqrt(r * r - dy * dy);
+            UIBezierPath *lat = [UIBezierPath bezierPath];
+            [lat moveToPoint:CGPointMake(g.x - hw, g.y + dy)]; [lat addLineToPoint:CGPointMake(g.x + hw, g.y + dy)];
+            lat.lineWidth = lw * 0.8; [lat stroke];
+        }
+        UIBezierPath *stem = [UIBezierPath bezierPath];
+        [stem moveToPoint:CGPointMake(g.x, g.y + r + 1.0)]; [stem addLineToPoint:CGPointMake(g.x, H - 8.0)];
+        stem.lineWidth = lw; [stem stroke];
+        UIBezierPath *bar = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(4.0, H - 8.0, W - 8.0, 5.0) cornerRadius:2.5];
+        [bar fill];
+        (void)c;
+    }];
+    return [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
 static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded) {
     if (!buttonView) return;
     UIImageView *oldImg = (UIImageView *)[buttonView viewWithTag:9101];
@@ -6148,6 +6182,8 @@ static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded) 
     if (info[@"sf"]) {
         UIImageSymbolConfiguration *sfc = [UIImageSymbolConfiguration configurationWithPointSize:30.0 weight:UIImageSymbolWeightMedium];
         img = [[UIImage systemImageNamed:(sel ? info[@"sfOn"] : info[@"sf"]) withConfiguration:sfc] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    } else if ([info[@"draw"] isEqual:@"vpn"]) {
+        img = PACCVPNGlyphImage();
     } else if (info[@"png"]) {
         img = PACCGlyphPNG([NSString stringWithFormat:@"%@_%d_all", info[@"png"], sel ? 1 : 0]);
     } else if (info[@"pkg"]) {
