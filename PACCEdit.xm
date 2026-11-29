@@ -1752,23 +1752,45 @@ static const void *kPACFocusLabelKey = &kPACFocusLabelKey;
 static BOOL gPACFocusInStyle = NO;
 static BOOL PACCIsFocusLabel(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) boolValue]; }
 static BOOL PACCIsFocusTitle(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) integerValue] == 2; }
+// The chevron is a separate image view living inside the title label (so a reset of the label text can never remove it) and placed
+// right after the end of the title text; the stock text/attributed text is left untouched.
+static const NSInteger kPACFocusChevronTag = 0xF0C5;
 static void PACCFocusAppendChevron(UILabel *title) {
-    NSAttributedString *cur = title.attributedText;
-    if (!cur.length || [cur.string containsString:@"\uFFFC"]) return;
-    NSString *t = cur.string;
-    if ([t isEqualToString:@"On"] || [t isEqualToString:@"Off"]) return;
-    NSTextAttachment *att = [[NSTextAttachment alloc] init];
-    UIImage *ci = [[UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightSemibold]] imageWithTintColor:[UIColor colorWithWhite:1 alpha:0.7] renderingMode:UIImageRenderingModeAlwaysOriginal];
-    if (!ci) return;
-    att.image = ci; att.bounds = CGRectMake(0, -1.0, ci.size.width, ci.size.height);
-    NSMutableAttributedString *as = [[NSMutableAttributedString alloc] initWithAttributedString:cur];
-    [as appendAttributedString:[[NSAttributedString alloc] initWithString:@"  " attributes:@{NSFontAttributeName: title.font}]];
-    [as appendAttributedString:[NSAttributedString attributedStringWithAttachment:att]];
-    gPACFocusInStyle = YES;
-    title.attributedText = as;
-    CGSize need = [title sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGRectGetHeight(title.bounds))];
-    if (need.width > CGRectGetWidth(title.bounds) + 0.5) { CGRect f = title.frame; f.size.width = ceil(need.width); title.frame = f; }
-    gPACFocusInStyle = NO;
+    if (!title) return;
+    UIImageView *iv = (UIImageView *)[title viewWithTag:kPACFocusChevronTag];
+    NSString *t = title.attributedText.string.length ? title.attributedText.string : title.text;
+    if (!t.length) return;
+    if (!iv) {
+        UIImage *ci = [[UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightSemibold]] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        if (!ci) return;
+        iv = [[UIImageView alloc] initWithImage:ci];
+        iv.tag = kPACFocusChevronTag;
+        iv.contentMode = UIViewContentModeScaleAspectFit;
+        iv.userInteractionEnabled = NO;
+        [title addSubview:iv];
+    }
+    iv.hidden = NO;
+    iv.tintColor = [UIColor colorWithWhite:1.0 alpha:0.7];
+    CGSize sz = iv.image.size;
+    const CGFloat gap = 5.0, rightPad = 10.0;
+    // the label is fitted to its text (long names such as "Do Not Disturb" included) but never wider than what is left in the
+    // module after the chevron; the chevron then sits right behind the end of the text
+    title.numberOfLines = 1;
+    title.lineBreakMode = NSLineBreakByTruncatingTail;
+    CGFloat h = MAX(CGRectGetHeight(title.bounds), 1.0);
+    CGFloat full = ceil([title sizeThatFits:CGSizeMake(CGFLOAT_MAX, h)].width);
+    CGFloat avail = title.superview ? CGRectGetWidth(title.superview.bounds) - CGRectGetMinX(title.frame) - sz.width - gap - rightPad : full;
+    CGFloat w = MAX(20.0, MIN(full, avail));
+    if (fabs(CGRectGetWidth(title.frame) - w) > 0.5) {
+        BOOL was = gPACFocusInStyle;
+        gPACFocusInStyle = YES;
+        CGRect f = title.frame; f.size.width = w; title.frame = f;
+        gPACFocusInStyle = was;
+    }
+    CGRect cf = CGRectMake(w + gap, floor((CGRectGetHeight(title.bounds) - sz.height) * 0.5), sz.width, sz.height);
+    if (!CGRectEqualToRect(iv.frame, cf)) iv.frame = cf;
+    title.clipsToBounds = NO;
+    [title bringSubviewToFront:iv];
 }
 static const void *kPACFocusRBKey = &kPACFocusRBKey;
 static void PACCFocusApplyRB(UIView *rb) {
@@ -1848,6 +1870,10 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
     %orig(frame);
 }
 - (void)setText:(NSString *)text {
+    %orig;
+    if (!gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
+}
+- (void)layoutSubviews {
     %orig;
     if (!gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
@@ -4086,8 +4112,25 @@ static void PACCPortraitXformRefresh(UIViewController *ov) {
     [CATransaction commit];
 }
 
+// Edit mode: the Control Center status bar (CCUIStatusBar) is hidden while editing and shown again afterwards.
+static void PACCEditStatusBarHidden(UIViewController *ov, BOOL hide) {
+    if (!ov.view) return;
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:ov.view];
+    NSUInteger i = 0;
+    while (i < q.count && i < 500) {
+        UIView *v = q[i++];
+        if ([NSStringFromClass(v.class) isEqualToString:@"CCUIStatusBar"]) {
+            CGFloat a = hide ? 0.0 : 1.0;
+            if (v.alpha != a) { [v.layer removeAllAnimations]; v.alpha = a; }
+            return;
+        }
+        [q addObjectsFromArray:v.subviews];
+    }
+}
+
 static void PACForceExitEdit(UIViewController *ov) {
     gEditModeActive = NO;
+    PACCEditStatusBarHidden(ov, NO);
     PACCPortraitXformRefresh(ov);
     gPACEditEpoch++;
     gPACPendingResizeID = nil;
@@ -4291,6 +4334,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
 - (void)enterEditOverlay:(UIViewController *)ov {
     if (gEditModeActive || !ov) return;
     gEditModeActive = YES;
+    PACCEditStatusBarHidden(ov, YES);
     PACCPortraitXformRefresh(ov);
     gPACEditEpoch++;
     gEditModeEnteredAt = CACurrentMediaTime();
@@ -4451,6 +4495,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
 - (void)exitEditOn:(UIViewController *)ov {
     if (!gEditModeActive) return;
     gEditModeActive = NO;
+    PACCEditStatusBarHidden(ov, NO);
     PACCPortraitXformRefresh(ov);
     gPACEditEpoch++;
     NSUInteger epochAtExit = gPACEditEpoch;

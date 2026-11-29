@@ -34,10 +34,11 @@ BOOL gPagerScrubbing = NO;
 }
 %end
 
+static const CGFloat kPACCHomeButtonStatusRaise = 5.0; // extra raise of the CC status bar on home-button resolutions
 %hook CCUIStatusBar
 - (void)setFrame:(CGRect)frame {
     if (gEnabled && kPACPortScaleOn && !PACCLandscapeNow() && CGRectGetHeight(UIScreen.mainScreen.bounds) < 800.0) {
-        frame.origin.y -= 43.0;
+        frame.origin.y -= 43.0 + kPACCHomeButtonStatusRaise; // home-button phones only (screen height < 800)
     }
     %orig(frame);
 }
