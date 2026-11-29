@@ -1776,6 +1776,25 @@ static UIImage *PACCFocusChevronImage(void) {
 // The chevron is a sibling of the title label (same container, not a subview of the label, which the log showed is not enough to
 // make it visible), placed right behind the end of the title (label frame is fitted to the text) and mirroring the label's
 // alpha/hidden state.
+static const void *kPACFocusBaseXKey = &kPACFocusBaseXKey;
+// 0.8.146 (log): the title still flipped 72 <-> 77 although setFrame/setCenter are hooked (the stock layout writes the frame by some other
+// route). The stock x is remembered when the label is flagged and every hook call puts the label back on stock x - 5.
+static void PACCFocusEnforceShift(UILabel *l) {
+    NSNumber *bx = objc_getAssociatedObject(l, kPACFocusBaseXKey);
+    if (!bx || !l.superview) return;
+    CGFloat want = bx.doubleValue - 5.0;
+    if (fabs(CGRectGetMinX(l.frame) - want) < 0.5) return;
+    static int dbgN = 0;
+    if (dbgN++ < 12) {
+        // who put it back on the stock x? (the writer is not setFrame/setCenter): log the call stack that is running now
+        NSArray *cs = [NSThread callStackSymbols];
+        NSMutableString *st = [NSMutableString string];
+        for (NSUInteger i = 1; i < MIN((NSUInteger)10, cs.count); i++) [st appendFormat:@"%@ ; ", cs[i]];
+        PACCSizeLog([NSString stringWithFormat:@"focus shift fix x %.1f -> %.1f stack %@", CGRectGetMinX(l.frame), want, st]);
+    }
+    CGRect f = l.frame; f.origin.x = want;
+    BOOL was = gPACFocusInStyle; gPACFocusInStyle = YES; l.frame = f; gPACFocusInStyle = was;
+}
 static __weak UIView *gPACFocusRoot;
 static void PACCFocusAppendChevron(UILabel *any) {
     if (!any || !any.superview) return;
@@ -1818,6 +1837,8 @@ static void PACCFocusAppendChevron(UILabel *any) {
     if (!cur || !collapsed) return; // no visible title during a transition: leave the chevron where it is
     BOOL carousel = NO;
     if (cur.textAlignment == NSTextAlignmentCenter || cur.textAlignment == NSTextAlignmentRight) cur.textAlignment = NSTextAlignmentLeft;
+    PACCFocusEnforceShift(cur);
+    PACCFocusEnforceShift(any);
     NSString *t = cur.attributedText.string.length ? cur.attributedText.string : cur.text;
     if (!t.length) return;
     UIImageView *iv = objc_getAssociatedObject(host, kPACFocusChevronKey);
@@ -1938,6 +1959,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         // role 2 = title (top label, gets the chevron whenever its text is set), role 1 = the rest
         objc_setAssociatedObject(l, kPACFocusLabelKey, i == 0 ? @2 : @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!had) {
+            objc_setAssociatedObject(l, kPACFocusBaseXKey, @(CGRectGetMinX(l.frame)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             CGRect f = l.frame; f.origin.x -= 5.0;
             gPACFocusInStyle = YES; l.frame = f; gPACFocusInStyle = NO;
         }
