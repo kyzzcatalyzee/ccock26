@@ -202,7 +202,71 @@ static void PACCDumpBarItems(NSString *tag) {
         }
     }
 }
+// Open side: while the Control Center bar slides down over the real status bar (CC bar on-screen y still above half its height) the
+// real bar's trailing items (signal/Wi-Fi/battery, x 321..367 in the log) sit under the CC battery. They step aside to the left by
+// kPACCOpenWifiDodge in one step while the CC bar is over them, and are put back as soon as it has passed. The CC bar's own position
+// is only read; nothing is timed or eased by the tweak.
+static const CGFloat kPACCOpenWifiDodge = 42.0;
+static CADisplayLink *gPACCOpenLink = nil;
+static CFTimeInterval gPACCOpenStart = 0.0;
+static void PACCSetRealTrailingShift(CGFloat tx) {
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
+        NSUInteger n = 0;
+        while (q.count && n++ < 700) {
+            UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+            if ([NSStringFromClass(v.class) isEqualToString:@"_UIStatusBarForegroundView"]) {
+                BOOL inCCBar = NO;
+                for (UIView *a = v.superview; a; a = a.superview) if ([NSStringFromClass(a.class) isEqualToString:@"CCUIStatusBar"]) { inCCBar = YES; break; }
+                if (!inCCBar) {
+                    CGFloat fw = CGRectGetWidth(v.bounds);
+                    for (UIView *r in v.subviews) {
+                        if (CGRectGetWidth(r.bounds) < 20.0 || CGRectGetWidth(r.bounds) > fw * 0.8 || r.center.x < fw * 0.5) continue;
+                        CGAffineTransform t = CGAffineTransformMakeTranslation(tx, 0);
+                        if (!CGAffineTransformEqualToTransform(r.transform, t)) r.transform = t;
+                    }
+                }
+                continue;
+            }
+            [q addObjectsFromArray:v.subviews];
+        }
+    }
+}
+@interface PACCOpenAvoid : NSObject
++ (void)tick:(CADisplayLink *)l;
+@end
+@implementation PACCOpenAvoid
++ (void)tick:(CADisplayLink *)l {
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - gPACCOpenStart > 1.4) { [l invalidate]; gPACCOpenLink = nil; PACCSetRealTrailingShift(0.0); return; }
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
+        NSUInteger n = 0;
+        while (q.count && n++ < 500) {
+            UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+            if ([NSStringFromClass(v.class) isEqualToString:@"CCUIStatusBar"]) {
+                CALayer *pl = v.layer.presentationLayer ?: v.layer;
+                CGRect pr = [pl convertRect:pl.bounds toLayer:w.layer];
+                BOOL over = CGRectGetMinY(pr) < CGRectGetHeight(pr) * 0.5;
+                PACCSetRealTrailingShift(over ? -kPACCOpenWifiDodge : 0.0);
+                static BOOL lastOver = NO;
+                if (over != lastOver) { lastOver = over; PACCSizeLog([NSString stringWithFormat:@"openavoid y %.1f over %d", CGRectGetMinY(pr), (int)over]); }
+                return;
+            }
+            [q addObjectsFromArray:v.subviews];
+        }
+    }
+}
+@end
+static void PACCStartOpenAvoid(void) {
+    if (gPACCOpenLink) return;
+    gPACCOpenStart = CACurrentMediaTime();
+    gPACCOpenLink = [CADisplayLink displayLinkWithTarget:PACCOpenAvoid.class selector:@selector(tick:)];
+    [gPACCOpenLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
 static void PACCDumpBarItemsOpening(void) {
+    PACCStartOpenAvoid();
     PACCDumpBarItems(@"open+0");
     for (NSNumber *d in @[@0.08, @0.2, @0.4, @0.8]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)([d doubleValue] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ PACCDumpBarItems([NSString stringWithFormat:@"open+%.2f", d.doubleValue]); });
