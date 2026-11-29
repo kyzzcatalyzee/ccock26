@@ -1755,39 +1755,50 @@ static BOOL PACCIsFocusTitle(UILabel *l) { return [objc_getAssociatedObject(l, k
 // The chevron is a separate image view living inside the title label (so a reset of the label text can never remove it) and placed
 // right after the end of the title text; the stock text/attributed text is left untouched.
 static const NSInteger kPACFocusChevronTag = 0xF0C5;
+static const void *kPACFocusChevronKey = &kPACFocusChevronKey;
+static UIImage *PACCFocusChevronImage(void) {
+    static UIImage *img;
+    if (img) return img;
+    // drawn instead of loaded from SF Symbols so it can never come back nil
+    CGSize isz = CGSizeMake(8.0, 13.0);
+    UIGraphicsImageRenderer *rd = [[UIGraphicsImageRenderer alloc] initWithSize:isz];
+    img = [[rd imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        UIBezierPath *p = [UIBezierPath bezierPath];
+        p.lineWidth = 1.8; p.lineCapStyle = kCGLineCapRound; p.lineJoinStyle = kCGLineJoinRound;
+        [p moveToPoint:CGPointMake(1.2, 5.0)]; [p addLineToPoint:CGPointMake(4.0, 1.9)]; [p addLineToPoint:CGPointMake(6.8, 5.0)];
+        [p moveToPoint:CGPointMake(1.2, 8.0)]; [p addLineToPoint:CGPointMake(4.0, 11.1)]; [p addLineToPoint:CGPointMake(6.8, 8.0)];
+        [UIColor.blackColor setStroke]; [p stroke];
+    }] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    return img;
+}
+// The chevron is a sibling of the title label (same container, not a subview of the label, which the log showed is not enough to
+// make it visible), placed right behind the end of the title (label frame is fitted to the text) and mirroring the label's
+// alpha/hidden state.
 static void PACCFocusAppendChevron(UILabel *title) {
-    if (!title) return;
-    UIImageView *iv = (UIImageView *)[title viewWithTag:kPACFocusChevronTag];
+    if (!title || !title.superview) return;
     NSString *t = title.attributedText.string.length ? title.attributedText.string : title.text;
     if (!t.length) return;
+    UIView *host = title.superview;
+    UIImageView *iv = objc_getAssociatedObject(title, kPACFocusChevronKey);
+    if (iv && iv.superview != host) { [iv removeFromSuperview]; iv = nil; }
     if (!iv) {
-        // drawn instead of loaded from SF Symbols so it can never come back nil
-        CGSize isz = CGSizeMake(8.0, 13.0);
-        UIGraphicsImageRenderer *rd = [[UIGraphicsImageRenderer alloc] initWithSize:isz];
-        UIImage *ci = [[rd imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-            UIBezierPath *p = [UIBezierPath bezierPath];
-            p.lineWidth = 1.8; p.lineCapStyle = kCGLineCapRound; p.lineJoinStyle = kCGLineJoinRound;
-            [p moveToPoint:CGPointMake(1.2, 5.0)]; [p addLineToPoint:CGPointMake(4.0, 1.9)]; [p addLineToPoint:CGPointMake(6.8, 5.0)];
-            [p moveToPoint:CGPointMake(1.2, 8.0)]; [p addLineToPoint:CGPointMake(4.0, 11.1)]; [p addLineToPoint:CGPointMake(6.8, 8.0)];
-            [UIColor.blackColor setStroke]; [p stroke];
-        }] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-        iv = [[UIImageView alloc] initWithImage:ci];
+        iv = [[UIImageView alloc] initWithImage:PACCFocusChevronImage()];
         iv.tag = kPACFocusChevronTag;
         iv.contentMode = UIViewContentModeScaleAspectFit;
         iv.userInteractionEnabled = NO;
-        [title addSubview:iv];
+        [host addSubview:iv];
+        objc_setAssociatedObject(title, kPACFocusChevronKey, iv, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        for (UIView *o in [host.subviews copy]) if (o.tag == kPACFocusChevronTag && o != iv) [o removeFromSuperview];
     }
-    iv.hidden = NO;
     iv.tintColor = [UIColor colorWithWhite:1.0 alpha:0.7];
     CGSize sz = iv.image.size;
     const CGFloat gap = 5.0, rightPad = 10.0;
-    // the label is fitted to its text (long names such as "Do Not Disturb" included) but never wider than what is left in the
-    // module after the chevron; the chevron then sits right behind the end of the text
+    // fit the label to its text (long names such as "Do Not Disturb" included), never wider than what is left after the chevron
     title.numberOfLines = 1;
     title.lineBreakMode = NSLineBreakByTruncatingTail;
     CGFloat h = MAX(CGRectGetHeight(title.bounds), 1.0);
     CGFloat full = ceil([title sizeThatFits:CGSizeMake(CGFLOAT_MAX, h)].width);
-    CGFloat avail = title.superview ? CGRectGetWidth(title.superview.bounds) - CGRectGetMinX(title.frame) - sz.width - gap - rightPad : full;
+    CGFloat avail = CGRectGetWidth(host.bounds) - CGRectGetMinX(title.frame) - sz.width - gap - rightPad;
     CGFloat w = MAX(20.0, MIN(full, avail));
     if (fabs(CGRectGetWidth(title.frame) - w) > 0.5) {
         BOOL was = gPACFocusInStyle;
@@ -1795,12 +1806,13 @@ static void PACCFocusAppendChevron(UILabel *title) {
         CGRect f = title.frame; f.size.width = w; title.frame = f;
         gPACFocusInStyle = was;
     }
-    CGRect cf = CGRectMake(w + gap, floor((CGRectGetHeight(title.bounds) - sz.height) * 0.5), sz.width, sz.height);
+    CGRect cf = CGRectMake(CGRectGetMinX(title.frame) + w + gap, CGRectGetMidY(title.frame) - sz.height * 0.5, sz.width, sz.height);
     if (!CGRectEqualToRect(iv.frame, cf)) iv.frame = cf;
-    title.clipsToBounds = NO;
-    [title bringSubviewToFront:iv];
+    iv.alpha = title.alpha;
+    iv.hidden = title.hidden;
+    [host bringSubviewToFront:iv];
     static NSString *lastCh;
-    NSString *chl = [NSString stringWithFormat:@"focus chevron '%@' label %@ iv %@ hidden %d alpha %.2f super %@ superclip %d", t, NSStringFromCGRect(title.frame), NSStringFromCGRect(iv.frame), (int)iv.hidden, title.alpha, NSStringFromClass(title.superview.class), (int)title.superview.clipsToBounds];
+    NSString *chl = [NSString stringWithFormat:@"focus chevron v2 '%@' label %@ iv %@ hidden %d alpha %.2f host %@ hostclip %d", t, NSStringFromCGRect(title.frame), NSStringFromCGRect(iv.frame), (int)iv.hidden, iv.alpha, NSStringFromClass(host.class), (int)host.clipsToBounds];
     if (![chl isEqualToString:lastCh]) { lastCh = chl; PACCSizeLog(chl); }
 }
 static const void *kPACFocusRBKey = &kPACFocusRBKey;
@@ -1891,6 +1903,14 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
 - (void)layoutSubviews {
     %orig;
     if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
+}
+- (void)setAlpha:(CGFloat)a {
+    %orig;
+    if (gEnabled && PACCIsFocusTitle(self)) { UIImageView *iv = objc_getAssociatedObject(self, kPACFocusChevronKey); if (iv) iv.alpha = a; }
+}
+- (void)setHidden:(BOOL)h {
+    %orig;
+    if (gEnabled && PACCIsFocusTitle(self)) { UIImageView *iv = objc_getAssociatedObject(self, kPACFocusChevronKey); if (iv) iv.hidden = h; }
 }
 - (void)setAttributedText:(NSAttributedString *)text {
     %orig;
