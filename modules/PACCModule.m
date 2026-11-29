@@ -282,8 +282,36 @@ static UIColor *PACCModOnColor(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [ws refresh]; });
 }
 
+- (void)diagLock:(NSString *)why {
+    static int n = 0;
+    if (n++ > 30) return;
+    BOOL locked = NO;
+    Class M = NSClassFromString(@"SBLockScreenManager");
+    id mgr = M ? ((id (*)(id, SEL))objc_msgSend)(M, NSSelectorFromString(@"sharedInstance")) : nil;
+    SEL sel = NSSelectorFromString(@"isUILocked");
+    if (mgr && [mgr respondsToSelector:sel]) locked = ((BOOL (*)(id, SEL))objc_msgSend)(mgr, sel);
+    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d %@ locked=%d window=%@ view=%@ alpha=%.2f hidden=%d] chain:", (int)PACC_KIND, why, locked,
+        self.view.window ? NSStringFromClass(self.view.window.class) : @"nil", NSStringFromCGRect(self.view.frame), self.view.alpha, self.view.hidden];
+    int i = 0;
+    for (UIView *v = self.view.superview; v && i < 8; v = v.superview, i++)
+        [out appendFormat:@" %@(a%.2f h%d %@)", NSStringFromClass(v.class), v.alpha, v.hidden, NSStringFromCGRect(v.frame)];
+    [out appendFormat:@" | glyph a%.2f img=%d title='%@' fillA %.2f\n", _glyph.alpha, _glyph.image != nil, _title.text, _fill.alpha];
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"];
+    if (!h) { [@"" writeToFile:@"/var/mobile/Library/Preferences/ccock26-crash.log" atomically:NO encoding:NSUTF8StringEncoding error:nil];
+              h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"]; }
+    [h seekToEndOfFile];
+    [h writeData:[out dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self diagLock:@"willAppear"];
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    [self diagLock:@"didAppear"];
     [_timer invalidate];
     __weak typeof(self) ws = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:0.7 repeats:YES block:^(NSTimer *t) { [ws refresh]; }];
