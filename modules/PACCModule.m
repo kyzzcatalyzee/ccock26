@@ -220,6 +220,7 @@ static UIColor *PACCModOnColor(void) {
         glyphBox = CGRectMake(round(H * 0.2), round((H - d) * 0.5), d, d);
     }
     _glyph.frame = glyphBox;
+    _glyph.layer.zPosition = 10; _title.layer.zPosition = 10; _sub.layer.zPosition = 10;
     _glyph.image = PACCModGlyph(wide ? H * 0.34 : MIN(b.size.width, b.size.height) * 0.4);
     _title.hidden = !wide; _sub.hidden = !wide;
     if (wide) {
@@ -249,7 +250,12 @@ static UIColor *PACCModOnColor(void) {
 }
 
 - (void)refresh {
+    // 0.8.157: while the device is locked the radio bridge answers -1 (Unavailable) and the content looked empty: keep showing the last
+    // known state, or Off when none is known yet, always at full opacity
+    static NSInteger sLastKnown = -1;
     NSInteger st = [self state];
+    if (st >= 0) sLastKnown = st;
+    else st = (sLastKnown >= 0) ? sLastKnown : 0;
     __unused BOOL wide = [self isWide];
     if (st == _last) return;
     _last = st;
@@ -269,7 +275,7 @@ static UIColor *PACCModOnColor(void) {
     if (hs) _glyph.image = hs;
 #endif
     _title.text = name;
-    _sub.text = (st < 0) ? @"Unavailable" : (on ? @"On" : @"Off");
+    _sub.text = on ? @"On" : @"Off";
     _title.textColor = on ? UIColor.blackColor : UIColor.whiteColor;
     _sub.textColor = on ? [UIColor colorWithWhite:0 alpha:0.5] : [UIColor colorWithWhite:1 alpha:0.6];
     [UIView animateWithDuration:0.2 animations:^{
