@@ -1782,16 +1782,18 @@ static void PACCFocusAppendChevron(UILabel *any) {
     // 0.8.134 log: the stock title label ('Zilvynn' 77,24 / 'On') is not what is on screen while a mode is active; the visible
     // title is the label of the mode carousel (x 68, 18.9pt high, 190/278pt wide) at the lowest y. So the chevron follows that label
     // when the host has carousel labels, and the stock title label otherwise.
+    // 0.8.136: the chevron belongs to the 2x1 module only, never to the expanded Focus list (that host is the carousel container).
+    UIImageView *old = objc_getAssociatedObject(host, kPACFocusChevronKey);
+    if ([NSStringFromClass(host.class) containsString:@"ActivityControl"] || PACCFocusRole(any) == 3) { old.hidden = YES; return; }
     UILabel *cur = nil;
     for (UIView *v in host.subviews) {
         if (![v isKindOfClass:UILabel.class]) continue;
         UILabel *l = (UILabel *)v;
-        CGFloat lh = CGRectGetHeight(l.frame);
-        if (CGRectGetWidth(l.frame) < 150.0 || lh < 17.0 || lh > 20.5 || !l.text.length) continue;
+        if (CGRectGetWidth(l.frame) > 125.0 || !l.text.length || l.hidden || l.alpha < 0.05) continue;
         if (!cur || CGRectGetMinY(l.frame) < CGRectGetMinY(cur.frame)) cur = l;
     }
-    BOOL carousel = (cur != nil);
-    if (!cur) { if (PACCFocusRole(any) != 2) return; cur = any; }
+    BOOL carousel = NO;
+    if (!cur) { if (PACCFocusRole(any) != 2) { old.hidden = YES; return; } cur = any; }
     NSString *t = cur.attributedText.string.length ? cur.attributedText.string : cur.text;
     if (!t.length) return;
     UIImageView *iv = objc_getAssociatedObject(host, kPACFocusChevronKey);
@@ -1812,21 +1814,23 @@ static void PACCFocusAppendChevron(UILabel *any) {
     CGFloat full = ceil([cur sizeThatFits:CGSizeMake(CGFLOAT_MAX, h)].width);
     CGFloat avail = CGRectGetWidth(host.bounds) - CGRectGetMinX(cur.frame) - sz.width - gap - rightPad;
     CGFloat w = MAX(20.0, MIN(full, avail));
-    if (!carousel && fabs(CGRectGetWidth(cur.frame) - w) > 0.5) {
+    if (fabs(CGRectGetWidth(cur.frame) - w) > 0.5 && CGRectGetWidth(cur.frame) > w + 0.5) {
         cur.numberOfLines = 1;
         cur.lineBreakMode = NSLineBreakByTruncatingTail;
-        BOOL was = gPACFocusInStyle;
-        gPACFocusInStyle = YES;
-        CGRect f = cur.frame; f.size.width = w; cur.frame = f;
-        gPACFocusInStyle = was;
     }
-    CGRect cf = CGRectMake(CGRectGetMinX(cur.frame) + w + gap, CGRectGetMidY(cur.frame) - sz.height * 0.5, sz.width, sz.height);
+    // alignment-aware end of the drawn text inside the label frame
+    CGFloat fw = CGRectGetWidth(cur.frame), tw = MIN(full, fw), endX;
+    if (cur.textAlignment == NSTextAlignmentCenter) endX = CGRectGetMinX(cur.frame) + (fw + tw) * 0.5;
+    else if (cur.textAlignment == NSTextAlignmentRight) endX = CGRectGetMaxX(cur.frame);
+    else endX = CGRectGetMinX(cur.frame) + tw;
+    CGFloat ix = MIN(endX + gap, CGRectGetWidth(host.bounds) - sz.width - 2.0);
+    CGRect cf = CGRectMake(ix, CGRectGetMidY(cur.frame) - sz.height * 0.5, sz.width, sz.height);
     if (!CGRectEqualToRect(iv.frame, cf)) iv.frame = cf;
     iv.alpha = cur.alpha;
     iv.hidden = cur.hidden;
     [host bringSubviewToFront:iv];
     static NSString *lastCh;
-    NSString *chl = [NSString stringWithFormat:@"focus chevron v3 %@ '%@' label %@ iv %@ hidden %d alpha %.2f host %@ hostclip %d", carousel ? @"carousel" : @"stock", t, NSStringFromCGRect(cur.frame), NSStringFromCGRect(iv.frame), (int)iv.hidden, iv.alpha, NSStringFromClass(host.class), (int)host.clipsToBounds];
+    NSString *chl = [NSString stringWithFormat:@"focus chevron v4 %@ '%@' label %@ iv %@ hidden %d alpha %.2f host %@ hostclip %d", carousel ? @"carousel" : @"stock", t, NSStringFromCGRect(cur.frame), NSStringFromCGRect(iv.frame), (int)iv.hidden, iv.alpha, NSStringFromClass(host.class), (int)host.clipsToBounds];
     if (![chl isEqualToString:lastCh]) { lastCh = chl; PACCSizeLog(chl); }
 }
 static const void *kPACFocusRBKey = &kPACFocusRBKey;

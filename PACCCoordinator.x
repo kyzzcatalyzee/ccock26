@@ -340,7 +340,7 @@ BOOL gPACCRevealAll = NO;
                         objc_setAssociatedObject(fv, kFGBaseKey, fb, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     }
                     CGAffineTransform fbase = fb.CGAffineTransformValue;
-                    CGAffineTransform ftarget = CGAffineTransformConcat(fbase, CGAffineTransformMakeTranslation(0, fgLand ? -30.0 : 0.0));
+                    CGAffineTransform ftarget = CGAffineTransformConcat(fbase, CGAffineTransformMakeTranslation(0, 0.0));
                     if (!CGAffineTransformEqualToTransform(fv.transform, ftarget)) {
                         objc_setAssociatedObject(fv, kFGLastKey, [NSValue valueWithCGAffineTransform:ftarget], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                         fv.transform = ftarget;
@@ -437,7 +437,9 @@ BOOL gPACCRevealAll = NO;
 - (void)animateElementsOutForOverlay:(UIViewController *)overlay {
     UIView *indicator = [overlay.view viewWithTag:kPageIndicatorTag];
 
+    UIView *qhost = [overlay.view viewWithTag:kQuickAccessTag];
     [UIView animateWithDuration:0.2 animations:^{
+        if (qhost) qhost.alpha = 0.0;
         if (indicator) {
             indicator.alpha = 0.0;
         }
