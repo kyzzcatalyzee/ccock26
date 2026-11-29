@@ -2163,7 +2163,10 @@ void PACCBigStyle(UIViewController *m, NSString *mid, NSUInteger w, NSUInteger h
     BOOL big = NO;
     if (kind == 1) big = (w >= 4 && h >= 4);
     else if (kind == 2) big = (w >= 4) || (w >= 2 && h >= 2 && !(w == 2 && h == 2));
-    if (expanded || !big || !gEnabled || PACCBigKind(mid) == 0 ||
+    // 0.8.151: tapping the Music module (stock expanded view) shows our own full 4x7 Music card inside it instead
+    BOOL musicExp = (kind == 2 && expanded && gEnabled);
+    if (musicExp) big = YES;
+    if ((expanded && !musicExp) || !big || !gEnabled || PACCBigKind(mid) == 0 ||
         host.bounds.size.width < 60 || host.bounds.size.height < 40) {
         if (existing) {
             [existing removeFromSuperview];
@@ -2200,7 +2203,7 @@ void PACCBigStyle(UIViewController *m, NSString *mid, NSUInteger w, NSUInteger h
         [c refresh];
     } else {
         PACBigMusic *p = (PACBigMusic *)bv;
-        BOOL compact = (h < 4);
+        BOOL compact = (h < 4) && !musicExp;
         if (p.compact != compact) { p.compact = compact; [p setNeedsLayout]; }
     }
 }

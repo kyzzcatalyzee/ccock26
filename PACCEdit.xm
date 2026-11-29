@@ -1752,6 +1752,11 @@ static const void *kPACFocusLabelKey = &kPACFocusLabelKey;
 static BOOL gPACFocusInStyle = NO;
 static BOOL PACCIsFocusLabel(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) boolValue]; }
 static NSInteger PACCFocusRole(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) integerValue]; }
+static BOOL PACCFocusIsStatusLabel(UILabel *l) {
+    if (!gEnabled || PACCFocusRole(l) != 1) return NO;
+    NSString *t = l.text.lowercaseString;
+    return [t isEqualToString:@"on"] || [t isEqualToString:@"off"];
+}
 // role 1 = other label of the stock layout, 2 = stock title, 3 = label of the Focus mode carousel (278/190pt wide, the one at the lowest y is the current mode)
 static BOOL PACCIsFocusTitle(UILabel *l) { NSInteger r = PACCFocusRole(l); return r >= 1 && r <= 3; }
 // The chevron is a separate image view living inside the title label (so a reset of the label text can never remove it) and placed
@@ -1790,8 +1795,13 @@ static void PACCFocusEnforceShift(UILabel *l) {
     NSNumber *bx = objc_getAssociatedObject(l, kPACFocusBaseXKey);
     CGFloat base = (bx && fabs(bx.doubleValue - cx) <= 12.0) ? bx.doubleValue : seen.doubleValue;
     CGFloat want = base - 5.0;
-    if (fabs(cx - want) < 0.5 || fabs(cx - want) > 12.0) return;
-    CGRect f = l.frame; f.origin.x = want;
+    CGRect f = l.frame;
+    BOOL chg = NO;
+    if (fabs(cx - want) >= 0.5 && fabs(cx - want) <= 12.0) { f.origin.x = want; chg = YES; }
+    // with the On/Off line gone the title sits in the vertical middle of its container
+    CGFloat hh = CGRectGetHeight(l.superview.bounds), wy = (hh - CGRectGetHeight(f)) * 0.5;
+    if (hh > 20.0 && hh <= 100.0 && fabs(f.origin.y - wy) >= 0.5 && fabs(f.origin.y - wy) <= 16.0) { f.origin.y = wy; chg = YES; }
+    if (!chg) return;
     BOOL was = gPACFocusInStyle; gPACFocusInStyle = YES; l.frame = f; gPACFocusInStyle = was;
 }
 static __weak UIView *gPACFocusRoot;
@@ -1802,7 +1812,7 @@ static void PACCFocusAppendChevron(UILabel *any) {
     // collapsed 2x1 module, in the same container as that label, and is hidden when the module is expanded.
     UIView *root = gPACFocusRoot;
     if (!root || ![any isDescendantOfView:root]) root = any.superview;
-    BOOL collapsed = CGRectGetHeight(root.bounds) <= 100.0;
+    BOOL collapsed = CGRectGetHeight(root.bounds) <= 100.0; // 0.8.150: also true while closing the expanded Focus if the small title label is visible
     UILabel *cur = nil;
     CGFloat curY = 0;
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:root];
@@ -1814,7 +1824,7 @@ static void PACCFocusAppendChevron(UILabel *any) {
             UILabel *l = (UILabel *)v;
             NSString *lt = l.text.lowercaseString;
             BOOL statusLbl = [lt isEqualToString:@"on"] || [lt isEqualToString:@"off"]; // the status line under the title never gets the chevron
-            if (!statusLbl && l.text.length && !l.hidden && l.alpha > 0.05 && l.window) {
+            if (!statusLbl && l.text.length && !l.hidden && l.alpha > 0.05 && l.window && (collapsed || CGRectGetWidth(l.frame) <= 125.0)) {
                 UIView *a = l.superview; BOOL vis = YES;
                 while (a && a != root.superview) { if (a.hidden || a.alpha < 0.05) { vis = NO; break; } a = a.superview; }
                 CGFloat y = [l convertPoint:CGPointZero toView:root].y;
@@ -1825,6 +1835,7 @@ static void PACCFocusAppendChevron(UILabel *any) {
         [q addObjectsFromArray:v.subviews];
     }
     UIView *host = cur.superview ?: any.superview;
+    if (cur && !collapsed) collapsed = YES; // a small (stock 2x1) title is visible: the module is (or is just returning to) 2x1
     // hide chevrons living in other containers
     NSMutableArray<UIView *> *q2 = [NSMutableArray arrayWithObject:root];
     NSUInteger seen2 = 0;
@@ -1874,8 +1885,10 @@ static void PACCFocusAppendChevron(UILabel *any) {
     CGRect lastUsed = CGRectZero, allUsed = [lm usedRectForTextContainer:tc];
     if (gr.length) lastUsed = [lm lineFragmentUsedRectForGlyphAtIndex:NSMaxRange(gr) - 1 effectiveRange:NULL];
     CGFloat vOff = MAX(0.0, (fh - allUsed.size.height) * 0.5);
-    CGFloat endX = CGRectGetMinX(cur.frame) + CGRectGetMaxX(lastUsed);
-    CGFloat midY = CGRectGetMinY(cur.frame) + vOff + CGRectGetMidY(lastUsed);
+    (void)lastUsed;
+    // 0.8.151: right of the longest line, vertically in the middle of the whole text block (the gap between 2 lines), so it stays put
+    CGFloat endX = CGRectGetMinX(cur.frame) + CGRectGetMaxX(allUsed);
+    CGFloat midY = CGRectGetMinY(cur.frame) + vOff + CGRectGetMidY(allUsed);
     CGFloat ix = MIN(endX + gap, CGRectGetWidth(host.bounds) - sz.width - 2.0);
     CGRect cf = CGRectMake(ix, midY - sz.height * 0.5, sz.width, sz.height);
     if (!CGRectEqualToRect(iv.frame, cf)) iv.frame = cf;
@@ -2003,14 +2016,18 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
 }
 - (void)setText:(NSString *)text {
     %orig;
+    if (PACCFocusIsStatusLabel((UILabel *)self) && self.alpha != 0.0) self.alpha = 0.0;
     if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)layoutSubviews {
     %orig;
+    if (PACCFocusIsStatusLabel((UILabel *)self) && self.alpha != 0.0) self.alpha = 0.0;
     if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)setAlpha:(CGFloat)a {
-    %orig;
+    // the "On"/"Off" status line of the Focus module is removed
+    if (PACCFocusIsStatusLabel((UILabel *)self)) a = 0.0;
+    %orig(a);
     if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)setHidden:(BOOL)h {
