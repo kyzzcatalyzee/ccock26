@@ -2194,6 +2194,12 @@ void PACCBigStyle(UIViewController *m, NSString *mid, NSUInteger w, NSUInteger h
         wantFrame = PACCBigOutset(kind, wantFrame);
         host.clipsToBounds = NO;
     }
+    if (musicExp) {
+        // the expanded host is the whole screen: the Music card is the 4x7 size (342 x 600) centred in it, not stretched over everything
+        CGFloat hw = CGRectGetWidth(host.bounds), hh = CGRectGetHeight(host.bounds);
+        CGFloat cw = MIN(342.0, hw), ch = MIN(600.0, hh);
+        wantFrame = CGRectMake((hw - cw) * 0.5, (hh - ch) * 0.5, cw, ch);
+    }
     if (!CGRectEqualToRect(bv.frame, wantFrame)) bv.frame = wantFrame;
     bv.userInteractionEnabled = !gEditModeActive;
 

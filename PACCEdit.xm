@@ -1911,6 +1911,12 @@ static void PACCFocusApplyRB(UIView *rb) {
         if ([NSStringFromClass(sv.class) isEqualToString:@"CCUIRoundButton"]) {
             CGPoint c = CGPointMake(CGRectGetMidX(rb.bounds), CGRectGetMidY(rb.bounds));
             if (fabs(sv.center.x - c.x) > 0.5 || fabs(sv.center.y - c.y) > 0.5) sv.center = c;
+            // 0.8.153: the circle stays as it was (size unchanged); only the glyph inside it is bigger
+            NSArray<UIView *> *gl = PACCompactGlyphHosts(sv);
+            for (UIView *g in gl) {
+                CGAffineTransform gt = CGAffineTransformMakeScale(1.5, 1.5);
+                if (!CGAffineTransformEqualToTransform(g.transform, gt)) g.transform = gt;
+            }
         }
 }
 %hook CCUILabeledRoundButton
