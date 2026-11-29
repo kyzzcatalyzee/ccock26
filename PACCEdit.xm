@@ -1969,6 +1969,12 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
     if (gEnabled && PACCIsFocusTitle((UILabel *)self) && a != NSTextAlignmentLeft && a != NSTextAlignmentNatural) a = NSTextAlignmentLeft;
     %orig(a);
 }
+- (void)setCenter:(CGPoint)c {
+    // log 0.8.141: the title frame flips 72 <-> 77 on every layout; the stock auto layout writes center/bounds (not setFrame), which
+    // undid the 5pt shift to the left. The same shift is applied here.
+    { NSInteger rl = PACCFocusRole(self); if (gEnabled && !gPACFocusInStyle && (rl == 1 || rl == 2 || rl == 3)) c.x -= 5.0; }
+    %orig(c);
+}
 - (void)setFrame:(CGRect)frame {
     { NSInteger rl = PACCFocusRole(self); if (!gPACFocusInStyle && (rl == 1 || rl == 2 || rl == 3)) frame.origin.x -= 5.0; }
     %orig(frame);

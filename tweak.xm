@@ -243,6 +243,9 @@ static void PACCSetRealTrailingShift(CGFloat tx) {
 + (void)tick:(CADisplayLink *)l {
     CFTimeInterval now = CACurrentMediaTime();
     if (now - gPACCOpenStart > 1.4) { [l invalidate]; gPACCOpenLink = nil; PACCSetRealTrailingShift(0.0); return; }
+    // 0.8.144: the CC status bar items are aligned to the grid in layoutSubviews only; while the grid is still scaling in (bottom-swipe
+    // opening) that measurement is stale and stays wrong. Re-measure every frame while opening (position only, no animation).
+    if (!PACCIsClosingNow()) PACCRelayoutStatusBars();
     for (UIWindow *w in UIApplication.sharedApplication.windows) {
         NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
         NSUInteger n = 0;
