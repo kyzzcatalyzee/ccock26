@@ -2500,3 +2500,10 @@ static void PACMRUApplyTile(UIView *v) {
 }
 %end
 
+// Master switch: when "Enabled" is off nothing of this file is hooked (takes effect after a respring).
+%ctor {
+    @autoreleasepool {
+        LoadPrefs();
+        if (gEnabled) %init(_ungrouped);
+    }
+}

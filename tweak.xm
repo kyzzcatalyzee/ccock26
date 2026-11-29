@@ -263,7 +263,7 @@ static void PACCSetRealTrailingShift(CGFloat tx) {
 }
 @end
 static void PACCStartOpenAvoid(void) {
-    if (gPACCOpenLink) return;
+    if (!gEnabled || gPACCOpenLink) return;
     gPACCOpenStart = CACurrentMediaTime();
     gPACCOpenLink = [CADisplayLink displayLinkWithTarget:PACCOpenAvoid.class selector:@selector(tick:)];
     [gPACCOpenLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
@@ -1722,7 +1722,7 @@ static void PrefsChanged(__unused CFNotificationCenterRef center, __unused void 
 %ctor {
     @autoreleasepool {
         LoadPrefs();
-        %init(_ungrouped);
+        if (gEnabled) %init(_ungrouped); // master switch: no hooks at all while "Enabled" is off (respring to apply)
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, PrefsChanged,
                                         (__bridge CFStringRef)kReloadNotification, NULL,
                                         CFNotificationSuspensionBehaviorDeliverImmediately);

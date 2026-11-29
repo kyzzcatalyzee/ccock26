@@ -1761,8 +1761,16 @@ static void PACCFocusAppendChevron(UILabel *title) {
     NSString *t = title.attributedText.string.length ? title.attributedText.string : title.text;
     if (!t.length) return;
     if (!iv) {
-        UIImage *ci = [[UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightSemibold]] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-        if (!ci) return;
+        // drawn instead of loaded from SF Symbols so it can never come back nil
+        CGSize isz = CGSizeMake(8.0, 13.0);
+        UIGraphicsImageRenderer *rd = [[UIGraphicsImageRenderer alloc] initWithSize:isz];
+        UIImage *ci = [[rd imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            UIBezierPath *p = [UIBezierPath bezierPath];
+            p.lineWidth = 1.8; p.lineCapStyle = kCGLineCapRound; p.lineJoinStyle = kCGLineJoinRound;
+            [p moveToPoint:CGPointMake(1.2, 5.0)]; [p addLineToPoint:CGPointMake(4.0, 1.9)]; [p addLineToPoint:CGPointMake(6.8, 5.0)];
+            [p moveToPoint:CGPointMake(1.2, 8.0)]; [p addLineToPoint:CGPointMake(4.0, 11.1)]; [p addLineToPoint:CGPointMake(6.8, 8.0)];
+            [UIColor.blackColor setStroke]; [p stroke];
+        }] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
         iv = [[UIImageView alloc] initWithImage:ci];
         iv.tag = kPACFocusChevronTag;
         iv.contentMode = UIViewContentModeScaleAspectFit;
@@ -1791,6 +1799,9 @@ static void PACCFocusAppendChevron(UILabel *title) {
     if (!CGRectEqualToRect(iv.frame, cf)) iv.frame = cf;
     title.clipsToBounds = NO;
     [title bringSubviewToFront:iv];
+    static NSString *lastCh;
+    NSString *chl = [NSString stringWithFormat:@"focus chevron '%@' label %@ iv %@ hidden %d alpha %.2f super %@ superclip %d", t, NSStringFromCGRect(title.frame), NSStringFromCGRect(iv.frame), (int)iv.hidden, title.alpha, NSStringFromClass(title.superview.class), (int)title.superview.clipsToBounds];
+    if (![chl isEqualToString:lastCh]) { lastCh = chl; PACCSizeLog(chl); }
 }
 static const void *kPACFocusRBKey = &kPACFocusRBKey;
 static void PACCFocusApplyRB(UIView *rb) {
@@ -1809,11 +1820,12 @@ static void PACCFocusApplyRB(UIView *rb) {
 %hook CCUILabeledRoundButton
 - (void)layoutSubviews {
     %orig;
-    if ([objc_getAssociatedObject(self, kPACFocusRBKey) boolValue]) PACCFocusApplyRB((UIView *)self);
+    if (gEnabled && [objc_getAssociatedObject(self, kPACFocusRBKey) boolValue]) PACCFocusApplyRB((UIView *)self);
 }
 %end
 
 static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
+    if (!gEnabled) return;
     if (!([midLower containsString:@"donotdisturb"] || [midLower containsString:@"focus"])) return;
     if (CGRectGetWidth(root.bounds) < 120.0 || CGRectGetHeight(root.bounds) > 100.0) return;
     UIView *rb = nil;
@@ -1871,15 +1883,15 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
 }
 - (void)setText:(NSString *)text {
     %orig;
-    if (!gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
+    if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)layoutSubviews {
     %orig;
-    if (!gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
+    if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)setAttributedText:(NSAttributedString *)text {
     %orig;
-    if (!gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
+    if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 %end
 
@@ -7078,11 +7090,14 @@ static void PACEditReload(__unused CFNotificationCenterRef c,
 
 %ctor {
     @autoreleasepool {
+        LoadPrefs();
         PACInitCachedClasses();
+        if (gEnabled) { // master switch
         %init(_ungrouped);
         PACInstallGlassFix();
         for (int i = 1; i <= 6; i++)
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ PACInstallGlassFix(); });
+        }
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                         NULL, PACEditReload,
                                         (__bridge CFStringRef)kReloadNotification,
