@@ -1857,11 +1857,14 @@ static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
         if (![ln isEqualToString:lastLbl]) { lastLbl = ln; PACCSizeLog(ln); }
     }
     {
-        // The module also holds the hidden label list of every Focus mode (log: 18.9pt high, 278/190/30pt wide, x 63-68) next to the
-        // two real rows (title and status, 14.5pt high). Only the real rows take part, otherwise the chevron ends up on a hidden label.
+        // The module also holds a hidden label for every Focus mode (x 68, 190/278pt wide, "Zilvynn", "Gaming"...) and, in other
+        // containers, "New Focus" / "Get things done" (log: the chevron landed on those). The real title ("Focus" / the active mode name)
+        // is the label that sits beside the round button in the SAME container, so only those siblings count; if there is none, nothing
+        // gets a chevron rather than a wrong label.
         NSMutableArray<UIView *> *real = [NSMutableArray array];
-        for (UIView *l in labels) if (CGRectGetHeight(l.frame) < 17.0) [real addObject:l];
-        if (real.count) [labels setArray:real];
+        if (rb.superview)
+            for (UIView *l in labels) if (l.superview == rb.superview && CGRectGetWidth(l.frame) <= 120.0) [real addObject:l];
+        [labels setArray:real];
     }
     for (NSUInteger i = 0; i < labels.count; i++) {
         UILabel *l = (UILabel *)labels[i];
