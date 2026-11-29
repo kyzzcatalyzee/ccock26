@@ -110,6 +110,39 @@ static void PACCAddSmoothSlide(CALayer *layer, CATransform3D from, CATransform3D
     [layer addAnimation:spring forKey:key];
 }
 
+// 0.8.156: the page-slide "squash" is applied to every module on its own (about its own centre) instead of to the whole collection view
+static const char kPACCJellyBaseKey = 0;
+static BOOL PACCJellyModule(UIView *v) { return !v.hidden && CGRectGetHeight(v.bounds) >= 8.0; }
+static void PACCSetJellyModules(UIView *cv, CGFloat sx, CGFloat sy) {
+    if (!cv) return;
+    BOOL unit = fabs(sx - 1.0) < 1e-4 && fabs(sy - 1.0) < 1e-4;
+    for (UIView *v in cv.subviews) {
+        if (!PACCJellyModule(v)) continue;
+        NSValue *base = objc_getAssociatedObject(v, &kPACCJellyBaseKey);
+        if (unit) {
+            if (base) { v.layer.transform = base.CATransform3DValue; objc_setAssociatedObject(v, &kPACCJellyBaseKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            continue;
+        }
+        if (!base) { base = [NSValue valueWithCATransform3D:v.layer.transform]; objc_setAssociatedObject(v, &kPACCJellyBaseKey, base, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        v.layer.transform = CATransform3DConcat(CATransform3DMakeScale(sx, sy, 1.0), base.CATransform3DValue);
+    }
+}
+static void PACCGetJellyModules(UIView *cv, CGFloat *sx, CGFloat *sy) {
+    *sx = 1.0; *sy = 1.0;
+    for (UIView *v in cv.subviews) {
+        if (!PACCJellyModule(v) || !objc_getAssociatedObject(v, &kPACCJellyBaseKey)) continue;
+        CATransform3D b = ((NSValue *)objc_getAssociatedObject(v, &kPACCJellyBaseKey)).CATransform3DValue;
+        CATransform3D t = v.layer.transform;
+        *sx = b.m11 != 0.0 ? t.m11 / b.m11 : t.m11;
+        *sy = b.m22 != 0.0 ? t.m22 / b.m22 : t.m22;
+        return;
+    }
+}
+static void PACCAddJellyFrom(CALayer *layer, CGFloat startX, CGFloat startY, CGFloat speedNorm);
+static void PACCAddJellyModules(UIView *cv, CGFloat sx, CGFloat sy, CGFloat speedNorm) {
+    for (UIView *v in cv.subviews) if (PACCJellyModule(v)) PACCAddJellyFrom(v.layer, sx, sy, speedNorm);
+}
+
 static CGFloat sSwipeStretch = 0.0;
 static CGFloat sSwipeSpeedNorm = 0.0;
 
@@ -429,7 +462,8 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         [CATransaction setDisableActions:YES];
         CATransform3D sub = PACCDesiredTransform(cv.layer.sublayerTransform, cv, PACCLandShiftNow(), y);
         cv.layer.sublayerTransform = sub;
-        cv.layer.transform = CATransform3DMakeScale(1.0 - stretch * 0.4, 1.0 + stretch, 1.0);
+        cv.layer.transform = CATransform3DIdentity;
+        PACCSetJellyModules(cv, 1.0 - stretch * 0.4, 1.0 + stretch);
         [CATransaction commit];
         return;
     }
@@ -459,18 +493,20 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     self.currentPage = (NSUInteger)target;
     gCurrentPage = target;
 
-    CGFloat jellyX = cv.layer.transform.m11, jellyY = cv.layer.transform.m22;
+    CGFloat jellyX = 1.0, jellyY = 1.0;
+    PACCGetJellyModules(cv, &jellyX, &jellyY);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     cv.layer.sublayerTransform = toSub;
     cv.layer.transform = CATransform3DIdentity;
+    PACCSetJellyModules(cv, 1.0, 1.0);
     [CATransaction commit];
 
     PACCAddSmoothSlide(cv.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(cv, @"swipe", fromSub, toSub);
 
     (void)endStretch;
-    if (fabs(jellyY - 1.0) > 0.002) PACCAddJellyFrom(cv.layer, jellyX, jellyY, sSwipeSpeedNorm);
+    if (fabs(jellyY - 1.0) > 0.002) PACCAddJellyModules(cv, jellyX, jellyY, sSwipeSpeedNorm);
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];
     [PACC.shared adjustStatusBarForOverlay:self.overlay];
@@ -652,10 +688,12 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     [CATransaction setDisableActions:YES];
     collection.view.layer.sublayerTransform = target;
     if (self.scrubbingActive) {
-        collection.view.layer.transform = CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0);
+        collection.view.layer.transform = CATransform3DIdentity;
+        PACCSetJellyModules(collection.view, self.jelloScaleX, self.jelloScaleY);
         collection.view.alpha = self.heldAlphaFactor;
     } else {
         collection.view.layer.transform = CATransform3DIdentity;
+        PACCSetJellyModules(collection.view, 1.0, 1.0);
         collection.view.alpha = 1.0;
     }
     [CATransaction commit];
@@ -828,6 +866,8 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CALayer *pres = (CALayer *)collection.view.layer.presentationLayer;
     CATransform3D fromSub = pres ? pres.sublayerTransform : collection.view.layer.sublayerTransform;
     CATransform3D fromTrans = pres ? pres.transform : collection.view.layer.transform;
+    CGFloat scrubJX = 1.0, scrubJY = 1.0;
+    PACCGetJellyModules(collection.view, &scrubJX, &scrubJY);
     CGFloat fromAlpha = pres ? pres.opacity : collection.view.alpha;
 
     [collection.view.layer removeAnimationForKey:@"PAnimPageSlide"];
@@ -838,6 +878,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     [CATransaction setDisableActions:YES];
     collection.view.layer.sublayerTransform = toSub;
     collection.view.layer.transform = CATransform3DIdentity;
+    PACCSetJellyModules(collection.view, 1.0, 1.0);
     collection.view.alpha = 1.0;
     [CATransaction commit];
 
@@ -846,10 +887,12 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCAddBounceSlide(collection.view.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(collection.view, @"scrub", fromSub, toSub);
 
-    CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
+    CGFloat heldX = 1.0, heldY = 1.0;
+    (void)fromTrans;
+    heldX = scrubJX; heldY = scrubJY;
     if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.89; heldY = 1.10; }
-    [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
+    for (UIView *jv in collection.view.subviews) [jv.layer removeAnimationForKey:@"PAnimJelly"];
+    PACCAddJellyModules(collection.view, heldX, heldY, 0.2);
 
     CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
     fade.fromValue = @(fromAlpha);
