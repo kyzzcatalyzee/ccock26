@@ -112,6 +112,7 @@ static void PACCAddSmoothSlide(CALayer *layer, CATransform3D from, CATransform3D
 
 // 0.8.156: the page-slide "squash" is applied to every module on its own (about its own centre) instead of to the whole collection view
 static const char kPACCJellyBaseKey = 0;
+static const char kPACCJellyLastKey = 1;
 static BOOL PACCJellyModule(UIView *v) { return !v.hidden && CGRectGetHeight(v.bounds) >= 8.0; }
 static void PACCSetJellyModules(UIView *cv, CGFloat sx, CGFloat sy) {
     if (!cv) return;
@@ -120,6 +121,11 @@ static void PACCSetJellyModules(UIView *cv, CGFloat sx, CGFloat sy) {
         if (!PACCJellyModule(v)) continue;
         NSValue *base = objc_getAssociatedObject(v, &kPACCJellyBaseKey);
         if (unit) {
+            if (base) {
+                CATransform3D bb = base.CATransform3DValue, tt = v.layer.transform;
+                CGFloat lsx = bb.m11 != 0.0 ? tt.m11 / bb.m11 : 1.0, lsy = bb.m22 != 0.0 ? tt.m22 / bb.m22 : 1.0;
+                if (fabs(lsx - 1.0) > 0.003 || fabs(lsy - 1.0) > 0.003) objc_setAssociatedObject(v, &kPACCJellyLastKey, @[@0.0, @(lsy), @(lsx)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
             if (base) { v.layer.transform = base.CATransform3DValue; objc_setAssociatedObject(v, &kPACCJellyBaseKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
             continue;
         }
@@ -143,26 +149,90 @@ __attribute__((unused)) static void PACCAddJellyModules(UIView *cv, CGFloat sx, 
     for (UIView *v in cv.subviews) if (PACCJellyModule(v)) PACCAddJellyFrom(v.layer, sx, sy, speedNorm);
 }
 
-// 0.8.160: ControlCenter26 pop animation (CC26Anim popViews) on every module after a page change
-static void PACCPopModules(UIView *cv) {
-    for (UIView *v in cv.subviews) {
-        if (!PACCJellyModule(v)) continue;
-        [v.layer removeAnimationForKey:@"PAnimJelly"];
-        [v.layer removeAnimationForKey:@"PACCPopScale"];
-        [v.layer removeAnimationForKey:@"PACCPopFade"];
-        CAKeyframeAnimation *sc = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
-        sc.values = @[@0.90, @1.025, @1.0];
-        sc.keyTimes = @[@0.0, @0.68, @1.0];
-        sc.duration = 0.20;
-        sc.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [v.layer addAnimation:sc forKey:@"PACCPopScale"];
-        CAKeyframeAnimation *fd = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        fd.values = @[@0.08, @0.86, @1.0];
-        fd.keyTimes = @[@0.0, @0.62, @1.0];
-        fd.duration = 0.18;
-        fd.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [v.layer addAnimation:fd forKey:@"PACCPopFade"];
+// 0.8.160: ControlCenter26 per-module stretch (CC26StretchDrag / CC26StretchSettleEx), additive so it composes with the module's own transform
+static CGFloat sStretchAmp = 1.0, sStretchSpeed = 1.0, sStretchDamp = 0.0;
+static BOOL PACCStretchNear(UIView *v, CGFloat span) {
+    NSInteger pg = (NSInteger)floor(v.center.y / span);
+    return llabs((long long)(pg - (NSInteger)gCurrentPage)) <= 1;
+}
+static CGFloat PACCStretchPosS(UIView *v, CGFloat span) {
+    CGFloat t = fmod(v.center.y, span) / span;
+    if (t < 0.0) t += 1.0;
+    return MIN(1.0, MAX(0.0, t));
+}
+static void PACCStretchDrag(UIView *cv, CGFloat velocity) {
+    if (!cv) return;
+    CGFloat span = PageSpan();
+    if (span < 1.0) return;
+    CGFloat v = MIN(4500.0, MAX(-4500.0, velocity));
+    CGFloat mag = MIN(0.76, fabs(v) / 3200.0);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (UIView *m in cv.subviews) {
+        if (!PACCJellyModule(m) || !PACCStretchNear(m, span)) continue;
+        NSValue *base = objc_getAssociatedObject(m, &kPACCJellyBaseKey);
+        if (!base) { base = [NSValue valueWithCATransform3D:m.layer.transform]; objc_setAssociatedObject(m, &kPACCJellyBaseKey, base, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        CGFloat pos = PACCStretchPosS(m, span);
+        CGFloat lag = (v < 0.0) ? pos : (1.0 - pos);
+        CGFloat ty = MIN(80.0, MAX(-80.0, -v * 0.0250 * lag));
+        CGFloat sy = 1.0 + mag * (0.45 + 0.55 * (1.0 - lag));
+        CATransform3D t = CATransform3DMakeTranslation(0.0, ty, 0.0);
+        t = CATransform3DScale(t, 1.0 - (sy - 1.0) * 0.45, sy, 1.0);
+        m.layer.transform = CATransform3DConcat(t, base.CATransform3DValue);
     }
+    [CATransaction commit];
+}
+// dir: +1 next page (content moves up), -1 previous, 0 unknown. oneWay not needed here.
+static void PACCStretchSettle(UIView *cv, NSInteger dir, CGFloat vy) {
+    if (!cv) return;
+    CGFloat kick = MIN(1.0, MAX(0.75, fabs(vy) / 1800.0));
+    CGFloat amp = sStretchAmp, spd = sStretchSpeed;
+    CFTimeInterval now = CACurrentMediaTime();
+    CGFloat span = PageSpan();
+    if (span < 1.0) return;
+    for (UIView *m in cv.subviews) {
+        if (!PACCJellyModule(m) || !PACCStretchNear(m, span)) continue;
+        CALayer *layer = m.layer;
+        NSValue *base = objc_getAssociatedObject(m, &kPACCJellyBaseKey);
+        NSArray *last = objc_getAssociatedObject(m, &kPACCJellyLastKey);
+        CGFloat sy0 = last ? [last[1] doubleValue] : 1.0;
+        CGFloat sx0 = last ? [last[2] doubleValue] : 1.0;
+        (void)base;
+        CGFloat pos = PACCStretchPosS(m, span);
+        CGFloat delay = 0.0;
+        if (dir != 0) {
+            CGFloat lag = (dir > 0) ? pos : (1.0 - pos);
+            delay = 0.040 * ((dir > 0) ? (1.0 - pos) : pos);
+            if (sy0 < 1.004) {
+                sy0 = MIN(2.0, 1.0 + 0.30 * amp * kick) * (0.45 + 0.55 * (1.0 - lag));
+                sx0 = MAX(0.78, 1.0 - 0.13 * amp * kick);
+            }
+        }
+        objc_setAssociatedObject(m, &kPACCJellyLastKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (fabs(sy0 - 1.0) < 0.003 && fabs(sx0 - 1.0) < 0.003) continue;
+        [layer removeAnimationForKey:@"PAnimJelly"];
+        [layer removeAnimationForKey:@"PACCStretchSY"];
+        [layer removeAnimationForKey:@"PACCStretchSX"];
+        CFTimeInterval begin = [layer convertTime:now fromLayer:nil] + delay;
+        CGFloat k1 = 124.0 * spd, k2 = 132.0 * spd;
+        CASpringAnimation *ay = [CASpringAnimation animationWithKeyPath:@"transform.scale.y"];
+        ay.additive = YES; ay.mass = 1.0; ay.stiffness = k1;
+        ay.damping = sStretchDamp > 0.0 ? sStretchDamp * 2.0 * sqrt(k1) : 5.3 * sqrt(spd);
+        ay.fromValue = @(sy0 - 1.0); ay.toValue = @0.0;
+        ay.beginTime = begin; ay.fillMode = kCAFillModeBackwards; ay.duration = ay.settlingDuration;
+        [layer addAnimation:ay forKey:@"PACCStretchSY"];
+        CASpringAnimation *ax = [CASpringAnimation animationWithKeyPath:@"transform.scale.x"];
+        ax.additive = YES; ax.mass = 1.0; ax.stiffness = k2;
+        ax.damping = sStretchDamp > 0.0 ? sStretchDamp * 2.0 * sqrt(k2) : 8.5 * sqrt(spd);
+        ax.fromValue = @(sx0 - 1.0); ax.toValue = @0.0;
+        ax.beginTime = begin; ax.fillMode = kCAFillModeBackwards; ax.duration = ax.settlingDuration;
+        [layer addAnimation:ax forKey:@"PACCStretchSX"];
+    }
+}
+static void PACCStretchSettleFinger(UIView *cv, NSInteger dir, CGFloat vy) {
+    sStretchAmp = 1.7; sStretchSpeed = 2.0; sStretchDamp = 0.72;
+    PACCStretchSettle(cv, dir, vy);
+    sStretchAmp = 1.0; sStretchSpeed = 1.0; sStretchDamp = 0.0;
 }
 
 static CGFloat sSwipeStretch = 0.0;
@@ -485,7 +555,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         CATransform3D sub = PACCDesiredTransform(cv.layer.sublayerTransform, cv, PACCLandShiftNow(), y);
         cv.layer.sublayerTransform = sub;
         cv.layer.transform = CATransform3DIdentity;
-        { CGFloat u = 1.0 - stretch * 0.5; PACCSetJellyModules(cv, u, u); } // 0.8.159: uniform per-module scale (a y-only squash made the glass round)
+        (void)stretch; PACCStretchDrag(cv, -vy);
         [CATransaction commit];
         return;
     }
@@ -528,7 +598,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCLogSlide(cv, @"swipe", fromSub, toSub);
 
     (void)endStretch;
-    (void)jellyX; PACCPopModules(cv);
+    (void)jellyX; PACCStretchSettleFinger(cv, target > (NSInteger)self.dragStartPage ? 1 : (target < (NSInteger)self.dragStartPage ? -1 : 0), vy);
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];
     [PACC.shared adjustStatusBarForOverlay:self.overlay];
@@ -914,7 +984,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     heldX = scrubJX; heldY = scrubJY;
     if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.95; heldY = 0.95; }
     for (UIView *jv in collection.view.subviews) [jv.layer removeAnimationForKey:@"PAnimJelly"];
-    (void)heldX; (void)heldY; PACCPopModules(collection.view);
+    (void)heldX; (void)heldY; PACCStretchSettle(collection.view, (NSInteger)target > cascadeFrom ? 1 : ((NSInteger)target < cascadeFrom ? -1 : 0), 1800.0);
 
     CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
     fade.fromValue = @(fromAlpha);
@@ -1082,7 +1152,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                                                 PACCLandShiftNow(), -(CGFloat)page * span);
 
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCPopModules(collection.view);
+    PACCStretchSettle(collection.view, (NSInteger)page > cascadeFrom ? 1 : ((NSInteger)page < cascadeFrom ? -1 : 0), 1800.0);
     gPageAnimating = YES;
     [UIView animateWithDuration:0.8 delay:0.0 usingSpringWithDamping:1.0 initialSpringVelocity:0.0
                         options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
@@ -1127,7 +1197,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCAddBounceSlide(collection.view.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(collection.view, @"page", fromSub, toSub);
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCPopModules(collection.view);
+    PACCStretchSettle(collection.view, (NSInteger)page > cascadeFrom ? 1 : ((NSInteger)page < cascadeFrom ? -1 : 0), 1800.0);
 
     CCAMediaPlayerView *player = (CCAMediaPlayerView *)[collection.view viewWithTag:kMediaPlayerTag];
     if (player) {
