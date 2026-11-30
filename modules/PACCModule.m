@@ -396,6 +396,14 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     if (st >= 0) sLastKnown = st;
     else st = (sLastKnown >= 0) ? sLastKnown : 0;
     __unused BOOL wide = [self isWide];
+    // 0.8.160 DIAGNOSTIC: while locked draw a solid red fill and a yellow glyph; if still invisible something sits on top of the content
+    if ([self deviceLocked]) {
+        _fill.backgroundColor = UIColor.redColor; _fill.alpha = 1.0;
+        _glyph.tintColor = UIColor.yellowColor; _glyph.alpha = 1.0;
+        _title.textColor = UIColor.yellowColor; _sub.textColor = UIColor.yellowColor;
+        _last = -2;
+        return;
+    }
     if (st == _last) return;
     _last = st;
     BOOL on = (st == 1);
