@@ -222,6 +222,18 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
             if ([pvc respondsToSelector:st]) ((void (*)(id, SEL, BOOL))objc_msgSend)(pvc, st, YES);
         }
     }
+    // 0.8.160: while locked an ancestor wrapper (scaled 0.8) is left at alpha 0 by the container, which hides the whole pill: show it
+    if ([self deviceLocked]) {
+        UIView *w = self.view.superview;
+        for (int i = 0; i < 8 && w; i++, w = w.superview) {
+            if ([NSStringFromClass(w.class) isEqualToString:@"CCUIContentModuleContainerView"]) break;
+            if (w.alpha < 0.99) {
+                [w.layer removeAnimationForKey:@"opacity"];
+                w.alpha = 1.0;
+                if (!CGAffineTransformIsIdentity(w.transform)) w.transform = CGAffineTransformIdentity;
+            }
+        }
+    }
     return; // experiment removed: hiding the LG glass while locked made the pills vanish completely
     UIView *host = self.view.superview;
     if (!host) return;
@@ -396,14 +408,6 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     if (st >= 0) sLastKnown = st;
     else st = (sLastKnown >= 0) ? sLastKnown : 0;
     __unused BOOL wide = [self isWide];
-    // 0.8.160 DIAGNOSTIC: while locked draw a solid red fill and a yellow glyph; if still invisible something sits on top of the content
-    if ([self deviceLocked]) {
-        _fill.backgroundColor = UIColor.redColor; _fill.alpha = 1.0;
-        _glyph.tintColor = UIColor.yellowColor; _glyph.alpha = 1.0;
-        _title.textColor = UIColor.yellowColor; _sub.textColor = UIColor.yellowColor;
-        _last = -2;
-        return;
-    }
     if (st == _last) return;
     _last = st;
     BOOL on = (st == 1);
