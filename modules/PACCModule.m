@@ -180,6 +180,32 @@ static UIColor *PACCModOnColor(void) {
     [h closeFile];
 }
 
+- (void)dumpLockedTree {
+    static BOOL done = NO;
+    if (done) return;
+    done = YES;
+    UIView *root = self.view;
+    for (int i = 0; i < 6 && root.superview; i++) root = root.superview;
+    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d LOCKED tree]\n", (int)PACC_KIND];
+    NSMutableArray *queue = [NSMutableArray arrayWithObject:@[root, @0]];
+    NSUInteger n = 0;
+    while (queue.count && n < 250) {
+        NSArray *e = queue.firstObject; [queue removeObjectAtIndex:0]; n++;
+        UIView *v = e[0]; NSInteger d = [e[1] integerValue];
+        NSString *txt = [v isKindOfClass:UILabel.class] ? [NSString stringWithFormat:@" text='%@'", ((UILabel *)v).text] : @"";
+        [out appendFormat:@"%*s%@ %@ a%.2f h%d z%.0f filters=%lu mask=%d clip=%d tag=%ld%@%@\n", (int)d * 2, "", NSStringFromClass(v.class), NSStringFromCGRect(v.frame),
+            v.alpha, v.hidden, v.layer.zPosition, (unsigned long)v.layer.filters.count, v.layer.mask != nil, v.clipsToBounds, (long)v.tag, txt,
+            v == self.view ? @"  <== our view" : @""];
+        for (UIView *sv in v.subviews) [queue addObject:@[sv, @(d + 1)]];
+    }
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"];
+    if (!h) { [@"" writeToFile:@"/var/mobile/Library/Preferences/ccock26-crash.log" atomically:NO encoding:NSUTF8StringEncoding error:nil];
+              h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"]; }
+    [h seekToEndOfFile];
+    [h writeData:[out dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+}
+
 - (void)hideStrayLabels {
     NSString *last = [[[NSBundle bundleForClass:self.class].bundleIdentifier componentsSeparatedByString:@"."].lastObject lowercaseString];
     UIView *root = self.view;
@@ -221,6 +247,9 @@ static UIColor *PACCModOnColor(void) {
     }
     _glyph.frame = glyphBox;
     _glyph.layer.zPosition = 10; _title.layer.zPosition = 10; _sub.layer.zPosition = 10;
+    // 0.8.160: keep the whole content above any glass / material added next to it (lock screen pills were empty)
+    self.view.layer.zPosition = 1000;
+    if (self.view.superview && self.view.superview.subviews.lastObject != self.view) [self.view.superview bringSubviewToFront:self.view];
     _glyph.image = PACCModGlyph(wide ? H * 0.34 : MIN(b.size.width, b.size.height) * 0.4);
     _title.hidden = !wide; _sub.hidden = !wide;
     if (wide) {
@@ -317,6 +346,10 @@ static UIColor *PACCModOnColor(void) {
     [h seekToEndOfFile];
     [h writeData:[out dataUsingEncoding:NSUTF8StringEncoding]];
     [h closeFile];
+    if (locked && [why isEqualToString:@"didAppear"]) {
+        __weak typeof(self) ws = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [ws dumpLockedTree]; });
+    }
 }
 
 - (void)viewWillAppear:(BOOL)animated {
