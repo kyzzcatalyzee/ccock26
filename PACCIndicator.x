@@ -139,8 +139,30 @@ static void PACCGetJellyModules(UIView *cv, CGFloat *sx, CGFloat *sy) {
     }
 }
 static void PACCAddJellyFrom(CALayer *layer, CGFloat startX, CGFloat startY, CGFloat speedNorm);
-static void PACCAddJellyModules(UIView *cv, CGFloat sx, CGFloat sy, CGFloat speedNorm) {
+__attribute__((unused)) static void PACCAddJellyModules(UIView *cv, CGFloat sx, CGFloat sy, CGFloat speedNorm) {
     for (UIView *v in cv.subviews) if (PACCJellyModule(v)) PACCAddJellyFrom(v.layer, sx, sy, speedNorm);
+}
+
+// 0.8.160: ControlCenter26 pop animation (CC26Anim popViews) on every module after a page change
+static void PACCPopModules(UIView *cv) {
+    for (UIView *v in cv.subviews) {
+        if (!PACCJellyModule(v)) continue;
+        [v.layer removeAnimationForKey:@"PAnimJelly"];
+        [v.layer removeAnimationForKey:@"PACCPopScale"];
+        [v.layer removeAnimationForKey:@"PACCPopFade"];
+        CAKeyframeAnimation *sc = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
+        sc.values = @[@0.90, @1.025, @1.0];
+        sc.keyTimes = @[@0.0, @0.68, @1.0];
+        sc.duration = 0.20;
+        sc.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [v.layer addAnimation:sc forKey:@"PACCPopScale"];
+        CAKeyframeAnimation *fd = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        fd.values = @[@0.08, @0.86, @1.0];
+        fd.keyTimes = @[@0.0, @0.62, @1.0];
+        fd.duration = 0.18;
+        fd.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [v.layer addAnimation:fd forKey:@"PACCPopFade"];
+    }
 }
 
 static CGFloat sSwipeStretch = 0.0;
@@ -506,7 +528,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCLogSlide(cv, @"swipe", fromSub, toSub);
 
     (void)endStretch;
-    if (fabs(jellyY - 1.0) > 0.002) PACCAddJellyModules(cv, jellyX, jellyY, sSwipeSpeedNorm);
+    (void)jellyX; PACCPopModules(cv);
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];
     [PACC.shared adjustStatusBarForOverlay:self.overlay];
@@ -892,7 +914,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     heldX = scrubJX; heldY = scrubJY;
     if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.95; heldY = 0.95; }
     for (UIView *jv in collection.view.subviews) [jv.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCAddJellyModules(collection.view, heldX, heldY, 0.2);
+    (void)heldX; (void)heldY; PACCPopModules(collection.view);
 
     CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
     fade.fromValue = @(fromAlpha);
@@ -1060,7 +1082,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                                                 PACCLandShiftNow(), -(CGFloat)page * span);
 
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCAddSlideSquash(collection.view.layer, 0.10);
+    PACCPopModules(collection.view);
     gPageAnimating = YES;
     [UIView animateWithDuration:0.8 delay:0.0 usingSpringWithDamping:1.0 initialSpringVelocity:0.0
                         options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
@@ -1105,7 +1127,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCAddBounceSlide(collection.view.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(collection.view, @"page", fromSub, toSub);
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCAddSlideSquash(collection.view.layer, 0.10);
+    PACCPopModules(collection.view);
 
     CCAMediaPlayerView *player = (CCAMediaPlayerView *)[collection.view viewWithTag:kMediaPlayerTag];
     if (player) {

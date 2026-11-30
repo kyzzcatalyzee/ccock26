@@ -589,13 +589,70 @@ static BOOL PACBigSetAirDropMode(int mode) {
     return YES;
 }
 
-static void PACBigOpenSettings(NSString *url) {
-    Class W = NSClassFromString(@"LSApplicationWorkspace");
-    SEL d = NSSelectorFromString(@"defaultWorkspace");
-    if (!W || ![W respondsToSelector:d]) return;
-    id ws = ((id (*)(id, SEL))objc_msgSend)(W, d);
-    SEL o = NSSelectorFromString(@"openSensitiveURL:withOptions:");
-    if (ws && [ws respondsToSelector:o]) ((BOOL (*)(id, SEL, id, id))objc_msgSend)(ws, o, [NSURL URLWithString:url], nil);
+static void PACBigOpenURLNow(NSURL *url) {
+    UIApplication *app = UIApplication.sharedApplication;
+    SEL sbOpen = NSSelectorFromString(@"applicationOpenURL:");
+    @try {
+        if ([app respondsToSelector:sbOpen]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(app, sbOpen, url);
+            return;
+        }
+    } @catch (__unused NSException *e) {}
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        Class W = NSClassFromString(@"LSApplicationWorkspace");
+        SEL d = NSSelectorFromString(@"defaultWorkspace");
+        id ws = (W && [W respondsToSelector:d]) ? ((id (*)(id, SEL))objc_msgSend)(W, d) : nil;
+        SEL o = NSSelectorFromString(@"openSensitiveURL:withOptions:");
+        @try {
+            if (ws && [ws respondsToSelector:o]) {
+                ((BOOL (*)(id, SEL, id, id))objc_msgSend)(ws, o, url, nil);
+                return;
+            }
+        } @catch (__unused NSException *e) {}
+        dispatch_async(dispatch_get_main_queue(), ^{ [app openURL:url options:@{} completionHandler:nil]; });
+    });
+}
+
+static void PACBigOpenSettings(NSString *urlStr) {
+    NSURL *url = [NSURL URLWithString:urlStr];
+    if (!url) return;
+    Class ccc = NSClassFromString(@"SBControlCenterController");
+    @try {
+        id cc = nil;
+        if ([ccc respondsToSelector:NSSelectorFromString(@"sharedInstanceIfExists")])
+            cc = ((id (*)(Class, SEL))objc_msgSend)(ccc, NSSelectorFromString(@"sharedInstanceIfExists"));
+        else if ([ccc respondsToSelector:NSSelectorFromString(@"sharedInstance")])
+            cc = ((id (*)(Class, SEL))objc_msgSend)(ccc, NSSelectorFromString(@"sharedInstance"));
+        SEL dismissDone = NSSelectorFromString(@"dismissAnimated:completion:");
+        if (cc && [cc respondsToSelector:dismissDone]) {
+            __block BOOL opened = NO;
+            void (^openOnce)(void) = ^{ if (!opened) { opened = YES; PACBigOpenURLNow(url); } };
+            ((void (*)(id, SEL, BOOL, id))objc_msgSend)(cc, dismissDone, YES, openOnce);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), openOnce);
+            return;
+        }
+        SEL dismiss = NSSelectorFromString(@"dismissAnimated:");
+        if (cc && [cc respondsToSelector:dismiss]) ((void (*)(id, SEL, BOOL))objc_msgSend)(cc, dismiss, YES);
+    } @catch (__unused NSException *e) {}
+    PACBigOpenURLNow(url);
+}
+
+static void PACBigPop(NSArray<UIView *> *views) {
+    for (UIView *v in views) {
+        if (!v.layer || [v.layer animationForKey:@"PACBigPopScale"]) continue;
+        CAKeyframeAnimation *sc = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
+        sc.values = @[@0.90, @1.025, @1.0];
+        sc.keyTimes = @[@0.0, @0.68, @1.0];
+        sc.duration = 0.20;
+        sc.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [v.layer addAnimation:sc forKey:@"PACBigPopScale"];
+        CAKeyframeAnimation *fd = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        fd.values = @[@0.08, @0.86, @1.0];
+        fd.keyTimes = @[@0.0, @0.62, @1.0];
+        fd.duration = 0.18;
+        fd.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [v.layer addAnimation:fd forKey:@"PACBigPopFade"];
+    }
 }
 
 static NSDictionary *PACBigMenuItem(NSString *title, BOOL on, void (^act)(void)) {
@@ -765,7 +822,9 @@ static void PACBigWiFiStartScan(void) {
     if (dev) {
         sPACBigWFScanning = YES;
         scan(dev, (__bridge CFDictionaryRef)@{}, (void *)PACBigWFScanCB, NULL);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ sPACBigWFScanning = NO; });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (sPACBigWFScanning) { sPACBigWFScanning = NO; if (!sPACBigWFScan) sPACBigWFScan = @[]; [[NSNotificationCenter defaultCenter] postNotificationName:@"PACBigWiFiScanDone" object:nil]; }
+        });
     }
     if (devs) CFRelease(devs);
 }
@@ -941,7 +1000,10 @@ static BOOL PACBigVPNActive(void) {
     maxRows = MIN(maxRows, (NSUInteger)7);
     NSArray *list = wifi ? (card.isOn ? PACBigWiFiItems(maxRows - 1) : @[]) : PACBigBTItems(maxRows - 1);
     NSMutableArray *res = [NSMutableArray array];
-    if (list.count) [res addObjectsFromArray:list];
+    if (wifi && card.isOn && !sPACBigWFScan && sPACBigWFScanning) {
+        [res addObject:@{@"t": @"Searching for networks…", @"on": @NO, @"spin": @YES}];
+    } else if (list.count) [res addObjectsFromArray:list];
+    else if (wifi && card.isOn) [res addObject:@{@"t": @"No networks found", @"on": @NO, @"info": @YES}];
     else [res addObject:PACBigMenuItem(name, card.isOn, ^{ [wc tapped]; })];
     [res addObject:PACBigMenuItem([name stringByAppendingString:@" Settings"], NO, ^{ PACBigOpenSettings(url); })];
     return res;
@@ -971,8 +1033,18 @@ static BOOL PACBigVPNActive(void) {
             ck.userInteractionEnabled = NO;
             [row addSubview:ck];
         }
+        if ([it[@"spin"] boolValue]) {
+            UIActivityIndicatorView *sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+            sp.color = PACBigDyn(UIColor.whiteColor, [UIColor colorWithWhite:0.08 alpha:1.0]);
+            sp.center = CGPointMake(25, rowH * 0.5);
+            sp.userInteractionEnabled = NO;
+            [sp startAnimating];
+            [row addSubview:sp];
+        }
+        if ([it[@"spin"] boolValue] || [it[@"info"] boolValue]) row.userInteractionEnabled = NO;
         UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(44, 0, mw - 44 - 14, rowH)];
         lb.text = it[@"t"];
+        if ([it[@"spin"] boolValue] || [it[@"info"] boolValue]) lb.alpha = 0.6;
         lb.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
         lb.textColor = PACBigDyn(UIColor.whiteColor, [UIColor colorWithWhite:0.08 alpha:1.0]);
         lb.userInteractionEnabled = NO;
@@ -1008,6 +1080,7 @@ static BOOL PACBigVPNActive(void) {
     UIView *content = [self pacContentForItems:items width:mw];
     content.alpha = 0;
     [menu addSubview:content];
+    PACBigPop(content.subviews);
     [UIView animateWithDuration:0.2 animations:^{ old.alpha = 0; content.alpha = 1; } completion:^(BOOL f) { [old removeFromSuperview]; }];
     [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.86 initialSpringVelocity:0.0
                         options:UIViewAnimationOptionAllowUserInteraction
