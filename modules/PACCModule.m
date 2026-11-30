@@ -98,6 +98,29 @@ static UIColor *PACCModOnColor(void) {
 #endif
 }
 
+static NSString *PACCLockProbe(id obj, NSString *label) {
+    if (!obj) return [NSString stringWithFormat:@"  %@: nil\n", label];
+    NSMutableString *o = [NSMutableString stringWithFormat:@"  %@ <%@>\n", label, NSStringFromClass([obj class])];
+    for (Class c = [obj class]; c && c != NSObject.class; c = class_getSuperclass(c)) {
+        unsigned int n = 0; Method *ms = class_copyMethodList(c, &n);
+        for (unsigned int i = 0; i < n; i++) {
+            SEL sel = method_getName(ms[i]);
+            NSString *nm = NSStringFromSelector(sel);
+            if ([nm containsString:@":"] || [nm hasPrefix:@"set"] || [nm hasPrefix:@"_"]) continue;
+            NSString *l = nm.lowercaseString;
+            if (!([l containsString:@"lock"] || [l containsString:@"restrict"] || [l containsString:@"secure"] || [l containsString:@"passcode"] || [l containsString:@"allowed"] || [l containsString:@"available"] || [l containsString:@"enabled"] || [l containsString:@"visible"] || [l containsString:@"hidden"])) continue;
+            char *rt = method_copyReturnType(ms[i]);
+            if (rt && (rt[0] == 'B' || rt[0] == 'c')) {
+                BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)(obj, sel);
+                [o appendFormat:@"    %@.%@ = %d\n", NSStringFromClass(c), nm, v];
+            }
+            free(rt);
+        }
+        free(ms);
+    }
+    return o;
+}
+
 @implementation PACC_VC_CLASS {
     UIView *_fill;
     UIImageView *_glyph;
@@ -190,6 +213,7 @@ static UIColor *PACCModOnColor(void) {
 }
 
 - (void)applyLockLook {
+    return; // experiment removed: hiding the LG glass while locked made the pills vanish completely
     UIView *host = self.view.superview;
     if (!host) return;
     BOOL locked = [self deviceLocked];
@@ -224,6 +248,36 @@ static UIColor *PACCModOnColor(void) {
             v == self.view ? @"  <== our view" : @""];
         for (UIView *sv in v.subviews) [queue addObject:@[sv, @(d + 1)]];
     }
+    // lock-related flags of our module and the stock modules next to it
+    @try {
+        NSMutableString *probe = [NSMutableString stringWithString:@"[lock probe]\n"];
+        UIView *cvw = self.view;
+        while (cvw && ![NSStringFromClass(cvw.class) isEqualToString:@"CCUIModuleCollectionView"]) cvw = cvw.superview;
+        NSMutableArray *vcs = [NSMutableArray array];
+        NSMutableArray *q2 = [NSMutableArray arrayWithObject:(cvw ?: root)];
+        NSUInteger cnt = 0;
+        while (q2.count && cnt++ < 400 && vcs.count < 10) {
+            UIView *v = q2.firstObject; [q2 removeObjectAtIndex:0];
+            if ([NSStringFromClass(v.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
+                UIResponder *r = v.nextResponder;
+                while (r && ![r isKindOfClass:UIViewController.class]) r = r.nextResponder;
+                if (r) [vcs addObject:r];
+                continue;
+            }
+            [q2 addObjectsFromArray:v.subviews];
+        }
+        for (id vc in vcs) {
+            id inst = nil; NSString *mid = @"?";
+            @try { inst = [vc valueForKey:@"moduleInstance"]; } @catch (__unused NSException *e) {}
+            @try { mid = [[inst valueForKey:@"metadata"] valueForKey:@"moduleIdentifier"] ?: [vc valueForKey:@"moduleIdentifier"] ?: @"?"; } @catch (__unused NSException *e) {}
+            [probe appendFormat:@"- %@\n", mid];
+            [probe appendString:PACCLockProbe(vc, @"containerVC")];
+            [probe appendString:PACCLockProbe(inst, @"moduleInstance")];
+            @try { [probe appendString:PACCLockProbe([inst valueForKey:@"metadata"], @"metadata")]; } @catch (__unused NSException *e) {}
+            @try { [probe appendString:PACCLockProbe([inst valueForKey:@"module"], @"module")]; } @catch (__unused NSException *e) {}
+        }
+        [out appendString:probe];
+    } @catch (__unused NSException *e) {}
     // does our content actually draw? render the view's layer and count non-transparent pixels, and save the picture for inspection
     @try {
         CGSize sz = self.view.bounds.size;
