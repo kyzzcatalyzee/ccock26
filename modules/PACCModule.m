@@ -108,7 +108,7 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
             NSString *nm = NSStringFromSelector(sel);
             if ([nm containsString:@":"] || [nm hasPrefix:@"set"] || [nm hasPrefix:@"_"]) continue;
             NSString *l = nm.lowercaseString;
-            if (!([l containsString:@"lock"] || [l containsString:@"restrict"] || [l containsString:@"secure"] || [l containsString:@"passcode"] || [l containsString:@"allowed"] || [l containsString:@"available"] || [l containsString:@"enabled"] || [l containsString:@"visible"] || [l containsString:@"hidden"])) continue;
+            if (!([l containsString:@"lock"] || [l containsString:@"restrict"] || [l containsString:@"secure"] || [l containsString:@"passcode"] || [l containsString:@"allowed"] || [l containsString:@"available"] || [l containsString:@"enabled"] || [l containsString:@"visible"] || [l containsString:@"hidden"] || [l containsString:@"render"] || [l containsString:@"content"] || [l containsString:@"enabled"] || [l containsString:@"active"] || [l containsString:@"interactive"] || [l containsString:@"expanded"] || [l containsString:@"transition"])) continue;
             char *rt = method_copyReturnType(ms[i]);
             if (rt && (rt[0] == 'B' || rt[0] == 'c')) {
                 BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)(obj, sel);
@@ -213,6 +213,15 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
 }
 
 - (void)applyLockLook {
+    // 0.8.160: the container VC can turn content rendering off (lock screen); force it on for our modules
+    UIViewController *pvc = self.parentViewController;
+    for (NSString *nm in @[@"contentRenderingEnabled", @"isContentRenderingEnabled"]) {
+        SEL g = NSSelectorFromString(nm);
+        if (pvc && [pvc respondsToSelector:g] && !((BOOL (*)(id, SEL))objc_msgSend)(pvc, g)) {
+            SEL st = NSSelectorFromString(@"setContentRenderingEnabled:");
+            if ([pvc respondsToSelector:st]) ((void (*)(id, SEL, BOOL))objc_msgSend)(pvc, st, YES);
+        }
+    }
     return; // experiment removed: hiding the LG glass while locked made the pills vanish completely
     UIView *host = self.view.superview;
     if (!host) return;
