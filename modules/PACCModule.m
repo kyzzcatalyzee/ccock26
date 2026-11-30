@@ -180,6 +180,32 @@ static UIColor *PACCModOnColor(void) {
     [h closeFile];
 }
 
+// 0.8.160: when the device is locked the LG glass next to our content did not show our pill content (it rendered fine off-screen); fall
+// back to the stock platter while locked, restore the glass when unlocked
+- (BOOL)deviceLocked {
+    Class M = NSClassFromString(@"SBLockScreenManager");
+    id mgr = (M && [M respondsToSelector:NSSelectorFromString(@"sharedInstance")]) ? ((id (*)(id, SEL))objc_msgSend)(M, NSSelectorFromString(@"sharedInstance")) : nil;
+    SEL sel = NSSelectorFromString(@"isUILocked");
+    return (mgr && [mgr respondsToSelector:sel]) ? ((BOOL (*)(id, SEL))objc_msgSend)(mgr, sel) : NO;
+}
+
+- (void)applyLockLook {
+    UIView *host = self.view.superview;
+    if (!host) return;
+    BOOL locked = [self deviceLocked];
+    for (UIView *v in host.subviews) {
+        if (v == self.view) continue;
+        NSString *cn = NSStringFromClass(v.class);
+        if ([cn hasPrefix:@"LG"] && [cn containsString:@"Backdrop"]) {
+            if (locked && !v.hidden) { v.hidden = YES; objc_setAssociatedObject(v, @selector(applyLockLook), @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            else if (!locked && v.hidden && [objc_getAssociatedObject(v, @selector(applyLockLook)) boolValue]) { v.hidden = NO; objc_setAssociatedObject(v, @selector(applyLockLook), nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        } else if ([cn isEqualToString:@"MTMaterialView"]) {
+            if (locked && v.hidden) { v.hidden = NO; objc_setAssociatedObject(v, @selector(applyLockLook), @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            else if (!locked && !v.hidden && [objc_getAssociatedObject(v, @selector(applyLockLook)) boolValue]) { v.hidden = YES; objc_setAssociatedObject(v, @selector(applyLockLook), nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        }
+    }
+}
+
 - (void)dumpLockedTree {
     static BOOL done = NO;
     if (done) return;
@@ -260,6 +286,7 @@ static UIColor *PACCModOnColor(void) {
     _glyph.layer.zPosition = 10; _title.layer.zPosition = 10; _sub.layer.zPosition = 10;
     // 0.8.160: keep the whole content above any glass / material added next to it (lock screen pills were empty)
     self.view.layer.zPosition = 1000;
+    [self applyLockLook];
     if (self.view.superview && self.view.superview.subviews.lastObject != self.view) [self.view.superview bringSubviewToFront:self.view];
     _glyph.image = PACCModGlyph(wide ? H * 0.34 : MIN(b.size.width, b.size.height) * 0.4);
     _title.hidden = !wide; _sub.hidden = !wide;
@@ -371,9 +398,10 @@ static UIColor *PACCModOnColor(void) {
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     [self diagLock:@"didAppear"];
+    [self applyLockLook];
     [_timer invalidate];
     __weak typeof(self) ws = self;
-    _timer = [NSTimer scheduledTimerWithTimeInterval:0.7 repeats:YES block:^(NSTimer *t) { [ws refresh]; }];
+    _timer = [NSTimer scheduledTimerWithTimeInterval:0.7 repeats:YES block:^(NSTimer *t) { [ws applyLockLook]; [ws refresh]; }];
     [self refresh];
 }
 
