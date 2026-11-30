@@ -151,7 +151,7 @@ __attribute__((unused)) static void PACCAddJellyModules(UIView *cv, CGFloat sx, 
 
 // 0.8.160: ControlCenter26 per-module stretch (CC26StretchDrag / CC26StretchSettleEx), additive so it composes with the module's own transform
 static CGFloat sStretchAmp = 1.0, sStretchSpeed = 1.0, sStretchDamp = 0.0;
-// big Connectivity / Music Player (hosted overlays with their own glass and artwork) are never stretched: their material shook and the artwork animated
+// big Connectivity / Music Player (hosted overlays with their own glass and artwork) only get a plain flatten, never the stretch
 static const char kPACCBigCacheKey = 2;
 static BOOL PACCStretchSkip(UIView *m) {
     if (m.tag == kMediaPlayerTag || m.tag == kPromoPageTag || m.tag == 182100) return YES;
@@ -163,7 +163,6 @@ static BOOL PACCStretchSkip(UIView *m) {
     return big;
 }
 static BOOL PACCStretchNear(UIView *v, CGFloat span) {
-    if (PACCStretchSkip(v)) return NO;
     NSInteger pg = (NSInteger)floor(v.center.y / span);
     return llabs((long long)(pg - (NSInteger)gCurrentPage)) <= 1;
 }
@@ -186,11 +185,15 @@ static void PACCStretchDrag(UIView *cv, CGFloat velocity) {
         if (!base) { base = [NSValue valueWithCATransform3D:m.layer.transform]; objc_setAssociatedObject(m, &kPACCJellyBaseKey, base, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         CGFloat pos = PACCStretchPosS(m, span);
         CGFloat lag = (v < 0.0) ? pos : (1.0 - pos);
-        CGFloat big = MIN(1.0, span * 0.22 / MAX(1.0, CGRectGetHeight(m.bounds))); // tall cards (music / connectivity) stretch less in absolute terms
-        CGFloat ty = MIN(80.0, MAX(-80.0, -v * 0.0250 * lag)) * big;
-        CGFloat sy = 1.0 + mag * big * (0.45 + 0.55 * (1.0 - lag));
-        CATransform3D t = CATransform3DMakeTranslation(0.0, ty, 0.0);
-        t = CATransform3DScale(t, 1.0 - (sy - 1.0) * 0.45, sy, 1.0);
+        CATransform3D t;
+        if (PACCStretchSkip(m)) { // custom big Connectivity / Music Player: only a plain flatten (no stretch, no shift)
+            t = CATransform3DMakeScale(1.0, 1.0 - MIN(0.14, mag * 0.20), 1.0);
+        } else {
+            CGFloat ty = MIN(80.0, MAX(-80.0, -v * 0.0250 * lag));
+            CGFloat sy = 1.0 + mag * (0.45 + 0.55 * (1.0 - lag));
+            t = CATransform3DMakeTranslation(0.0, ty, 0.0);
+            t = CATransform3DScale(t, 1.0 - (sy - 1.0) * 0.45, sy, 1.0);
+        }
         m.layer.transform = CATransform3DConcat(t, base.CATransform3DValue);
     }
     [CATransaction commit];
@@ -216,10 +219,12 @@ static void PACCStretchSettle(UIView *cv, NSInteger dir, CGFloat vy) {
         if (dir != 0) {
             CGFloat lag = (dir > 0) ? pos : (1.0 - pos);
             delay = 0.040 * ((dir > 0) ? (1.0 - pos) : pos);
-            if (sy0 < 1.004) {
-                CGFloat big = MIN(1.0, span * 0.22 / MAX(1.0, CGRectGetHeight(m.bounds)));
-                sy0 = 1.0 + (MIN(2.0, 1.0 + 0.30 * amp * kick) * (0.45 + 0.55 * (1.0 - lag)) - 1.0) * big;
-                sx0 = 1.0 + (MAX(0.78, 1.0 - 0.13 * amp * kick) - 1.0) * big;
+            if (PACCStretchSkip(m)) {
+                if (fabs(sy0 - 1.0) < 0.004) sy0 = 1.0 - 0.07 * kick;
+                sx0 = 1.0;
+            } else if (sy0 < 1.004) {
+                sy0 = MIN(2.0, 1.0 + 0.30 * amp * kick) * (0.45 + 0.55 * (1.0 - lag));
+                sx0 = MAX(0.78, 1.0 - 0.13 * amp * kick);
             }
         }
         objc_setAssociatedObject(m, &kPACCJellyLastKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
