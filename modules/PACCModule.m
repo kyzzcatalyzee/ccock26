@@ -198,6 +198,17 @@ static UIColor *PACCModOnColor(void) {
             v == self.view ? @"  <== our view" : @""];
         for (UIView *sv in v.subviews) [queue addObject:@[sv, @(d + 1)]];
     }
+    // does our content actually draw? render the view's layer and count non-transparent pixels, and save the picture for inspection
+    @try {
+        CGSize sz = self.view.bounds.size;
+        UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:sz];
+        UIImage *img = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) { [self.view.layer renderInContext:ctx.CGContext]; }];
+        NSData *png = UIImagePNGRepresentation(img);
+        [png writeToFile:[NSString stringWithFormat:@"/var/mobile/Library/Preferences/ccock26-locked-module%d.png", (int)PACC_KIND] atomically:NO];
+        [out appendFormat:@"render of our view saved (%lu bytes), glyph image=%@ glyph.layer.contents=%d title.layer.contents=%d window=%@ screen=%@\n",
+            (unsigned long)png.length, _glyph.image ? NSStringFromCGSize(_glyph.image.size) : @"nil", _glyph.layer.contents != nil, _title.layer.contents != nil,
+            self.view.window ? @"yes" : @"no", NSStringFromCGRect(self.view.window.screen.bounds)];
+    } @catch (__unused NSException *e) {}
     NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"];
     if (!h) { [@"" writeToFile:@"/var/mobile/Library/Preferences/ccock26-crash.log" atomically:NO encoding:NSUTF8StringEncoding error:nil];
               h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"]; }
