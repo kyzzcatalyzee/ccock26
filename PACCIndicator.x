@@ -317,7 +317,9 @@ static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D
 }
 
 static void PACCAddCascade(UIView *cv, NSInteger fromPage, NSInteger toPage) {
-    if (!gPageCascade || !cv || fromPage == toPage || toPage < fromPage) return;
+    // 0.8.160: old method = every module moves together; the per-module cascade (offset + delay by row) is off
+    static const BOOL kPACCCascadeOn = NO;
+    if (!kPACCCascadeOn || !gPageCascade || !cv || fromPage == toPage || toPage < fromPage) return;
     CGFloat span = PageSpan();
     if (span < 1.0) return;
     BOOL movingUp = toPage > fromPage;
