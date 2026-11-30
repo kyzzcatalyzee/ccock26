@@ -1921,6 +1921,17 @@ static void PACCFocusApplyRB(UIView *rb) {
             }
         }
 }
+static BOOL PACCDeviceIsUILocked(void) {
+    Class M = NSClassFromString(@"SBLockScreenManager");
+    id mgr = (M && [M respondsToSelector:NSSelectorFromString(@"sharedInstance")]) ? ((id (*)(id, SEL))objc_msgSend)(M, NSSelectorFromString(@"sharedInstance")) : nil;
+    SEL sel = NSSelectorFromString(@"isUILocked");
+    return (mgr && [mgr respondsToSelector:sel]) ? ((BOOL (*)(id, SEL))objc_msgSend)(mgr, sel) : NO;
+}
+static void PACCLIQRemoveGlassFrom(UIView *host) {
+    UIView *g = [host viewWithTag:190001];
+    if (g) { g.layer.filters = nil; [g removeFromSuperview]; }
+}
+
 %hook CCUILabeledRoundButton
 - (void)layoutSubviews {
     %orig;
@@ -7138,7 +7149,17 @@ static UIView *PACCFindStatusBarView(UIView *root) {
             CGFloat glassRadius = glyphSelf.layer.cornerRadius;
             if (glassRadius < 1.0) glassRadius = glyphSelf.superview.layer.cornerRadius;
             if (glassRadius < 1.0) glassRadius = MIN(glyphSelf.bounds.size.width, glyphSelf.bounds.size.height) * 0.5;
-            if (PACCLIQApplyGlass(glyphSelf, glassRadius)) {
+            // 0.8.160: on the lock screen the overlay window differs and the glass is not installed, so hiding the stock material left the
+            // Wi-Fi / Bluetooth / Hotspot / Cellular pills empty. Keep the stock platter there, like ControlCenter26 does.
+            if (PACCDeviceIsUILocked()) {
+                for (NSString *key in @[@"moduleMaterialView", @"backgroundView", @"_backgroundView"]) {
+                    @try {
+                        id bg = [module.view valueForKey:key];
+                        if ([bg isKindOfClass:UIView.class] && ((UIView *)bg).tag != 190001) ((UIView *)bg).hidden = NO;
+                    } @catch (__unused NSException *e) {}
+                }
+                PACCLIQRemoveGlassFrom(glyphSelf);
+            } else if (PACCLIQApplyGlass(glyphSelf, glassRadius)) {
                 for (NSString *key in @[@"moduleMaterialView", @"backgroundView", @"_backgroundView"]) {
                     @try {
                         id bg = [module.view valueForKey:key];
