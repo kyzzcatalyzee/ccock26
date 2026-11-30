@@ -257,6 +257,22 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
             v == self.view ? @"  <== our view" : @""];
         for (UIView *sv in v.subviews) [queue addObject:@[sv, @(d + 1)]];
     }
+    // layer chain of our view up to the root layer: is it really connected, and what does the render server copy (presentation layer) say?
+    @try {
+        [out appendString:@"[layer chain]\n"];
+        CALayer *L = self.view.layer; int guard = 0;
+        while (L && guard++ < 14) {
+            CALayer *pl = L.presentationLayer;
+            [out appendFormat:@"  %@ op=%.2f hid=%d z=%.0f frame=%@ pres(op=%.2f hid=%d frame=%@) mask=%d cr=%.1f clip=%d allowsGroupOpacity=%d sublayers=%lu%@\n",
+                NSStringFromClass(L.class), L.opacity, L.hidden, L.zPosition, NSStringFromCGRect(L.frame),
+                pl ? pl.opacity : -1.0, pl ? pl.hidden : -1, pl ? NSStringFromCGRect(pl.frame) : @"nil",
+                L.mask != nil, L.cornerRadius, L.masksToBounds, L.allowsGroupOpacity, (unsigned long)L.sublayers.count,
+                L.delegate == (id)self.view ? @" <== our layer" : @""];
+            L = L.superlayer;
+        }
+        if (!L) [out appendString:@"  (reached root)\n"];
+        [out appendFormat:@"  window layer = %@ level=%.0f\n", NSStringFromClass(self.view.window.layer.class), self.view.window.windowLevel];
+    } @catch (__unused NSException *e) {}
     // lock-related flags of our module and the stock modules next to it
     @try {
         NSMutableString *probe = [NSMutableString stringWithString:@"[lock probe]\n"];
