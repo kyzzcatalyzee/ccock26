@@ -170,7 +170,7 @@ static UIView *PACCBigOverlayOf(UIView *m) {
     objc_setAssociatedObject(m, &kPACCBigCacheKey, @[@(h), bv ?: (id)NSNull.null], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return bv;
 }
-static BOOL PACCStretchSkip(UIView *m) {
+__attribute__((unused)) static BOOL PACCStretchSkip(UIView *m) {
     if (m.tag == kMediaPlayerTag || m.tag == kPromoPageTag) return YES;
     return PACCBigOverlayOf(m) != nil;
 }
@@ -178,7 +178,7 @@ static BOOL PACCStretchNear(UIView *v, CGFloat span) {
     NSInteger pg = (NSInteger)floor(v.center.y / span);
     return llabs((long long)(pg - (NSInteger)gCurrentPage)) <= 1;
 }
-static CGFloat PACCStretchPosS(UIView *v, CGFloat span) {
+__attribute__((unused)) static CGFloat PACCStretchPosS(UIView *v, CGFloat span) {
     CGFloat t = fmod(v.center.y, span) / span;
     if (t < 0.0) t += 1.0;
     return MIN(1.0, MAX(0.0, t));
@@ -195,7 +195,7 @@ static void PACCStretchDrag(UIView *cv, CGFloat velocity) {
         if (!PACCJellyModule(m) || !PACCStretchNear(m, span)) continue;
         NSValue *base = objc_getAssociatedObject(m, &kPACCJellyBaseKey);
         if (!base) { base = [NSValue valueWithCATransform3D:m.layer.transform]; objc_setAssociatedObject(m, &kPACCJellyBaseKey, base, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-        CGFloat pos = PACCStretchSkip(m) ? 0.5 : PACCStretchPosS(m, span); // custom big modules: same value for all (no per-position lag)
+        CGFloat pos = 0.5; // old method: the same value for every module (no per-position lag)
         CGFloat lag = (v < 0.0) ? pos : (1.0 - pos);
         CATransform3D t;
         {
@@ -224,11 +224,11 @@ static void PACCStretchSettle(UIView *cv, NSInteger dir, CGFloat vy) {
         CGFloat sy0 = last ? [last[1] doubleValue] : 1.0;
         CGFloat sx0 = last ? [last[2] doubleValue] : 1.0;
         (void)base;
-        CGFloat pos = PACCStretchSkip(m) ? 0.5 : PACCStretchPosS(m, span); // custom big modules: same value for all (no per-position lag)
+        CGFloat pos = 0.5; // old method: the same value for every module (no per-position lag)
         CGFloat delay = 0.0;
         if (dir != 0) {
             CGFloat lag = (dir > 0) ? pos : (1.0 - pos);
-            delay = PACCStretchSkip(m) ? 0.0 : 0.040 * ((dir > 0) ? (1.0 - pos) : pos);
+            delay = 0.0;
             if (sy0 < 1.004) {
                 sy0 = MIN(2.0, 1.0 + 0.30 * amp * kick) * (0.45 + 0.55 * (1.0 - lag));
                 sx0 = MAX(0.78, 1.0 - 0.13 * amp * kick);
