@@ -254,18 +254,11 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
         UIView *cvw = self.view;
         while (cvw && ![NSStringFromClass(cvw.class) isEqualToString:@"CCUIModuleCollectionView"]) cvw = cvw.superview;
         NSMutableArray *vcs = [NSMutableArray array];
-        NSMutableArray *q2 = [NSMutableArray arrayWithObject:(cvw ?: root)];
-        NSUInteger cnt = 0;
-        while (q2.count && cnt++ < 400 && vcs.count < 10) {
-            UIView *v = q2.firstObject; [q2 removeObjectAtIndex:0];
-            if ([NSStringFromClass(v.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
-                UIResponder *r = v.nextResponder;
-                while (r && ![r isKindOfClass:UIViewController.class]) r = r.nextResponder;
-                if (r) [vcs addObject:r];
-                continue;
-            }
-            [q2 addObjectsFromArray:v.subviews];
-        }
+        UIResponder *rr = cvw ?: root;
+        while (rr && ![NSStringFromClass(rr.class) isEqualToString:@"CCUIModuleCollectionViewController"]) rr = rr.nextResponder;
+        for (UIViewController *ch in ((UIViewController *)rr).childViewControllers) { if (vcs.count < 14) [vcs addObject:ch]; }
+        if (self.parentViewController && ![vcs containsObject:self.parentViewController]) [vcs insertObject:self.parentViewController atIndex:0];
+        [probe appendFormat:@"self.parent=%@ children=%lu\n", NSStringFromClass(self.parentViewController.class), (unsigned long)vcs.count];
         for (id vc in vcs) {
             id inst = nil; NSString *mid = @"?";
             @try { inst = [vc valueForKey:@"moduleInstance"]; } @catch (__unused NSException *e) {}
