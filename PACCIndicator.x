@@ -150,17 +150,29 @@ __attribute__((unused)) static void PACCAddJellyModules(UIView *cv, CGFloat sx, 
 }
 
 // 0.8.160: ControlCenter26 per-module stretch (CC26StretchDrag / CC26StretchSettleEx), additive so it composes with the module's own transform
+static CGFloat sSwipeStretch = 0.0;
+static CGFloat sSwipeSpeedNorm = 0.0;
 static CGFloat sStretchAmp = 1.0, sStretchSpeed = 1.0, sStretchDamp = 0.0;
 // big Connectivity / Music Player (hosted overlays with their own glass and artwork) only get a plain flatten, never the stretch
 static const char kPACCBigCacheKey = 2;
-static BOOL PACCStretchSkip(UIView *m) {
-    if (m.tag == kMediaPlayerTag || m.tag == kPromoPageTag || m.tag == 182100) return YES;
+// returns the hosted big overlay (our Connectivity / Music card) inside a module container, or nil for ordinary modules
+static UIView *PACCBigOverlayOf(UIView *m) {
+    if (m.tag == 182100) return m;
     NSArray *c = objc_getAssociatedObject(m, &kPACCBigCacheKey);
     CGFloat h = CGRectGetHeight(m.bounds);
-    if (c && fabs([c[0] doubleValue] - h) < 0.5) return [c[1] boolValue];
-    BOOL big = [m viewWithTag:182100] != nil || [m viewWithTag:kMediaPlayerTag] != nil;
-    objc_setAssociatedObject(m, &kPACCBigCacheKey, @[@(h), @(big)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    return big;
+    if (c && fabs([c[0] doubleValue] - h) < 0.5) {
+        UIView *cached = [c[1] isKindOfClass:UIView.class] ? c[1] : nil;
+        if (!cached) return nil;
+        if (cached.superview) return cached;
+    }
+    UIView *bv = [m viewWithTag:182100];
+    if (!bv) bv = [m viewWithTag:kMediaPlayerTag];
+    objc_setAssociatedObject(m, &kPACCBigCacheKey, @[@(h), bv ?: (id)NSNull.null], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return bv;
+}
+__attribute__((unused)) static BOOL PACCStretchSkip(UIView *m) {
+    if (m.tag == kMediaPlayerTag || m.tag == kPromoPageTag) return YES;
+    return PACCBigOverlayOf(m) != nil;
 }
 static BOOL PACCStretchNear(UIView *v, CGFloat span) {
     NSInteger pg = (NSInteger)floor(v.center.y / span);
@@ -186,9 +198,7 @@ static void PACCStretchDrag(UIView *cv, CGFloat velocity) {
         CGFloat pos = PACCStretchPosS(m, span);
         CGFloat lag = (v < 0.0) ? pos : (1.0 - pos);
         CATransform3D t;
-        if (PACCStretchSkip(m)) { // custom big Connectivity / Music Player: only a plain flatten (no stretch, no shift)
-            t = CATransform3DMakeScale(1.0, 1.0 - MIN(0.14, mag * 0.20), 1.0);
-        } else {
+        {
             CGFloat ty = MIN(80.0, MAX(-80.0, -v * 0.0250 * lag));
             CGFloat sy = 1.0 + mag * (0.45 + 0.55 * (1.0 - lag));
             t = CATransform3DMakeTranslation(0.0, ty, 0.0);
@@ -219,10 +229,7 @@ static void PACCStretchSettle(UIView *cv, NSInteger dir, CGFloat vy) {
         if (dir != 0) {
             CGFloat lag = (dir > 0) ? pos : (1.0 - pos);
             delay = 0.040 * ((dir > 0) ? (1.0 - pos) : pos);
-            if (PACCStretchSkip(m)) {
-                if (fabs(sy0 - 1.0) < 0.004) sy0 = 1.0 - 0.07 * kick;
-                sx0 = 1.0;
-            } else if (sy0 < 1.004) {
+            if (sy0 < 1.004) {
                 sy0 = MIN(2.0, 1.0 + 0.30 * amp * kick) * (0.45 + 0.55 * (1.0 - lag));
                 sx0 = MAX(0.78, 1.0 - 0.13 * amp * kick);
             }
@@ -254,8 +261,6 @@ static void PACCStretchSettleFinger(UIView *cv, NSInteger dir, CGFloat vy) {
     sStretchAmp = 1.0; sStretchSpeed = 1.0; sStretchDamp = 0.0;
 }
 
-static CGFloat sSwipeStretch = 0.0;
-static CGFloat sSwipeSpeedNorm = 0.0;
 
 static void PACCAddJellyFrom(CALayer *layer, CGFloat startX, CGFloat startY, CGFloat speedNorm) {
     CGFloat stiff = 70.0 + 150.0 * MAX(0.0, MIN(1.0, speedNorm));
