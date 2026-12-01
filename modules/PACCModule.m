@@ -506,7 +506,7 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
     id mgr = M ? ((id (*)(id, SEL))objc_msgSend)(M, NSSelectorFromString(@"sharedInstance")) : nil;
     SEL sel = NSSelectorFromString(@"isUILocked");
     if (mgr && [mgr respondsToSelector:sel]) locked = ((BOOL (*)(id, SEL))objc_msgSend)(mgr, sel);
-    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d %@ locked=%d build=R10-hidecover ov=%d window=%@ view=%@ alpha=%.2f hidden=%d] chain:", (int)PACC_KIND, why, locked, _ov != nil,
+    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d %@ locked=%d build=R12-canShowWhileLocked ov=%d window=%@ view=%@ alpha=%.2f hidden=%d] chain:", (int)PACC_KIND, why, locked, _ov != nil,
         self.view.window ? NSStringFromClass(self.view.window.class) : @"nil", NSStringFromCGRect(self.view.frame), self.view.alpha, self.view.hidden];
     int i = 0;
     for (UIView *v = self.view.superview; v && i < 8; v = v.superview, i++)
@@ -578,6 +578,8 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
 // 0.8.160: scan found a full-screen MTMaterialView painted AFTER our view while locked; hide it while locked, restore when unlocked
 static __weak UIView *sHiddenCover = nil;
 - (void)hideCover {
+    if (sHiddenCover) { sHiddenCover.hidden = NO; sHiddenCover = nil; }
+    return; // 0.8.160: test showed this material is the expanded-content layer, not the cover: disabled
     UIWindow *w = self.view.window;
     BOOL locked = [self deviceLocked];
     if (!w || !locked) {
@@ -689,6 +691,10 @@ static __weak UIView *sHiddenCover = nil;
 
 - (void)dealloc { [_timer invalidate]; [_dl invalidate]; [_ov removeFromSuperview]; }
 
+// 0.8.160: UIKit hides view controllers from third-party classes while the device is locked unless they answer YES here
+// (this is what CCock18's C18AllowShowWhileLocked adds at runtime); this was the cause of the empty pills on the lock screen
+- (BOOL)_canShowWhileLocked { return YES; }
+
 - (CGFloat)preferredExpandedContentHeight { return 0; }
 - (CGFloat)preferredExpandedContentWidth { return 0; }
 - (BOOL)providesOwnPlatter { return NO; }
@@ -701,6 +707,7 @@ static __weak UIView *sHiddenCover = nil;
     if (p && !class_conformsToProtocol(self, p)) class_addProtocol(self, p);
     NSLog(@"[CCock26] module %d loaded, protocol %d", (int)PACC_KIND, p != NULL);
 }
+- (BOOL)_canShowWhileLocked { return YES; }
 - (UIViewController *)contentViewController {
     if (!_controller) _controller = [PACC_VC_CLASS new];
     return _controller;
