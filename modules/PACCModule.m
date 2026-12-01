@@ -133,6 +133,7 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     NSTimer *_timer;
     CADisplayLink *_dl;
     UIView *_ov;
+    BOOL _closing;
     NSInteger _last;
 }
 
@@ -502,7 +503,7 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
 
 - (void)syncOverlay {
     UIWindow *w = self.view.window;
-    if (!w || ![self deviceLocked]) { [self removeOverlay]; return; }
+    if (!w || w.hidden || _closing || ![self deviceLocked]) { [self removeOverlay]; return; }
     if (!_ov) {
         _ov = [UIView new];
         _ov.userInteractionEnabled = NO;
@@ -511,11 +512,18 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     }
     if (_ov.superview != w) [w addSubview:_ov];
     else if (w.subviews.lastObject != _ov) [w bringSubviewToFront:_ov];
+    // follow what is on screen right now (presentation layers), not the model values the running animations are heading to
+    CALayer *pl = self.view.layer.presentationLayer ?: self.view.layer;
+    CALayer *wl = w.layer.presentationLayer ?: w.layer;
     CGFloat al = 1.0; BOOL hid = NO;
-    for (UIView *v = self.view; v && v != w; v = v.superview) { al *= v.alpha; if (v.hidden) hid = YES; }
-    _ov.frame = [self.view convertRect:self.view.bounds toView:w];
+    for (CALayer *l = pl; l && l != wl; l = l.superlayer) {
+        CALayer *q = l.presentationLayer ?: l;
+        al *= q.opacity; if (q.hidden) hid = YES;
+    }
+    CGRect r = [pl convertRect:pl.bounds toLayer:wl];
+    _ov.frame = r;
     _ov.alpha = al;
-    _ov.hidden = hid;
+    _ov.hidden = hid || al < 0.01;
 }
 
 - (void)dlTick:(CADisplayLink *)l {
@@ -543,6 +551,7 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self diagLock:@"willAppear"];
+    _closing = NO;
     // 0.8.160: while the device is locked didAppear never fires (log: only willAppear locked=1), so the fix must start here
     [self applyLockLook];
     [self startTick];
@@ -554,6 +563,14 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     [self applyLockLook];
     [self startTick];
     [self refresh];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    // didDisappear is not reliable while locked: fade the overlay out together with the closing Control Center
+    _closing = YES;
+    UIView *o = _ov; _ov = nil;
+    if (o) [UIView animateWithDuration:0.18 animations:^{ o.alpha = 0; } completion:^(BOOL f) { [o removeFromSuperview]; }];
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
