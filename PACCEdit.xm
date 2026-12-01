@@ -1750,6 +1750,7 @@ static void PACRestoreModuleRadius(UIViewController *m) {
 // The stock code resets the label text/frame after every open/close, so the labels are flagged and the UILabel hooks below re-apply the chevron/shift.
 static const void *kPACFocusLabelKey = &kPACFocusLabelKey;
 static BOOL gPACFocusInStyle = NO;
+static BOOL gPACFocusCompact = NO; // 0.8.160: Focus resized to 1x1 (shown like the other 1x1 modules: one full circle, no labels)
 static BOOL PACCIsFocusLabel(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) boolValue]; }
 static NSInteger PACCFocusRole(UILabel *l) { return [objc_getAssociatedObject(l, kPACFocusLabelKey) integerValue]; }
 static BOOL PACCFocusIsStatusLabel(UILabel *l) {
@@ -1808,6 +1809,7 @@ static void PACCFocusEnforceShift(UILabel *l) {
 }
 static __weak UIView *gPACFocusRoot;
 static void PACCFocusAppendChevron(UILabel *any) {
+    if (gPACFocusCompact) return;
     if (!any || !any.superview) return;
     // 0.8.138 (photos): when the Focus is Off the visible title ("Focus") is another label than the 'Zilvynn' one, so the chevron stayed
     // on the old label. The chevron now follows the VISIBLE label (alpha > 0.05, not hidden, has text, topmost) anywhere inside the
@@ -1902,7 +1904,46 @@ static void PACCFocusAppendChevron(UILabel *any) {
     if (![chl isEqualToString:lastCh]) { lastCh = chl; PACCSizeLog(chl); }
 }
 static const void *kPACFocusRBKey = &kPACFocusRBKey;
+static const void *kPACFocusCompactKey = &kPACFocusCompactKey;
+static const void *kPACFocusHiddenKey = &kPACFocusHiddenKey;
+static __weak UIView *gPACFocusCompactRoot;
+static void PACCFocusHideLabels(UIView *start, BOOL hide) {
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:start];
+    NSUInteger n = 0;
+    while (q.count && n++ < 80) {
+        UIView *x = q.lastObject; [q removeLastObject];
+        if ([x isKindOfClass:UILabel.class] || x.tag == kPACFocusChevronTag) {
+            if (hide) { if (x.alpha > 0.0) { objc_setAssociatedObject(x, kPACFocusHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.alpha = 0.0; } }
+            else if ([objc_getAssociatedObject(x, kPACFocusHiddenKey) boolValue]) { objc_setAssociatedObject(x, kPACFocusHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.alpha = 1.0; }
+        }
+        [q addObjectsFromArray:x.subviews];
+    }
+}
+// 1x1 Focus: scale the round button so its disc fills the whole module (like the other 1x1 modules), centred, no labels, glyph at its natural size
+static void PACCFocusApplyCompact(UIView *rb) {
+    UIView *root = gPACFocusCompactRoot;
+    UIView *host = rb.superview;
+    if (!root || !host) return;
+    UIView *circle = nil;
+    for (UIView *sv in rb.subviews) if ([NSStringFromClass(sv.class) isEqualToString:@"CCUIRoundButton"]) { circle = sv; break; }
+    CGFloat cw = circle ? CGRectGetWidth(circle.bounds) : 54.0;
+    if (cw < 10.0) cw = 54.0;
+    CGFloat side = MIN(CGRectGetWidth(root.bounds), CGRectGetHeight(root.bounds));
+    if (side < 10.0) return;
+    CGFloat k = side / cw;
+    if (circle) {
+        CGPoint c = CGPointMake(CGRectGetMidX(rb.bounds), CGRectGetMidY(rb.bounds));
+        if (fabs(circle.center.x - c.x) > 0.5 || fabs(circle.center.y - c.y) > 0.5) circle.center = c;
+    }
+    CGPoint want = [root convertPoint:CGPointMake(CGRectGetMidX(root.bounds), CGRectGetMidY(root.bounds)) toView:host];
+    CGAffineTransform t = CGAffineTransformMake(k, 0, 0, k, want.x - rb.center.x, want.y - rb.center.y);
+    if (!CGAffineTransformEqualToTransform(rb.transform, t)) rb.transform = t;
+    if (circle) for (UIView *g in PACCompactGlyphHosts(circle))
+        if (!CGAffineTransformIsIdentity(g.transform)) g.transform = CGAffineTransformIdentity;
+    PACCFocusHideLabels(root, YES);
+}
 static void PACCFocusApplyRB(UIView *rb) {
+    if ([objc_getAssociatedObject(rb, kPACFocusCompactKey) boolValue]) { PACCFocusApplyCompact(rb); return; }
     CGFloat ty = 0.0;
     if (rb.superview) ty = CGRectGetHeight(rb.superview.bounds) * 0.5 - rb.center.y;
     if (fabs(ty) > 6.0) ty = 0.0;
@@ -1939,9 +1980,43 @@ static void PACCLIQRemoveGlassFrom(UIView *host) {
 }
 %end
 
-static void PACCFocusStockStyle(UIView *root, NSString *midLower) {
+static UIView *PACCFocusFindRB(UIView *root) {
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:root];
+    NSUInteger n = 0;
+    while (q.count && n++ < 60) {
+        UIView *x = q.firstObject; [q removeObjectAtIndex:0];
+        if ([NSStringFromClass(x.class) isEqualToString:@"CCUILabeledRoundButton"]) return x;
+        [q addObjectsFromArray:x.subviews];
+    }
+    return nil;
+}
+static void PACCFocusStockStyle(UIView *root, NSString *mid) {
     if (!gEnabled) return;
+    NSString *midLower = mid.lowercaseString;
     if (!([midLower containsString:@"donotdisturb"] || [midLower containsString:@"focus"])) return;
+    // 0.8.160: the style follows the TARGET size of the module (not the bounds that change every frame while it is resized, which made the
+    // Focus jump big / small / big / small): 1x1 = compact full circle, anything else = the stock style below
+    NSUInteger tw = 1, th = 1;
+    PACPresentationSize(mid, &tw, &th);
+    UIView *crb = PACCFocusFindRB(root);
+    if (tw == 1 && th == 1) {
+        if (crb) {
+            gPACFocusCompact = YES;
+            gPACFocusCompactRoot = root;
+            objc_setAssociatedObject(crb, kPACFocusCompactKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(crb, kPACFocusRBKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            PACCFocusApplyCompact(crb);
+        }
+        return;
+    }
+    if (gPACFocusCompact || (crb && [objc_getAssociatedObject(crb, kPACFocusCompactKey) boolValue])) {
+        gPACFocusCompact = NO;
+        if (crb) {
+            objc_setAssociatedObject(crb, kPACFocusCompactKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            crb.transform = CGAffineTransformIdentity;
+        }
+        PACCFocusHideLabels(root, NO);
+    }
     if (CGRectGetWidth(root.bounds) < 120.0 || CGRectGetHeight(root.bounds) > 100.0) return;
     UIView *rb = nil;
     NSMutableArray<UIView *> *labels = [NSMutableArray array];
@@ -6318,7 +6393,7 @@ static void PACRefreshPresentationImpl(UIViewController *m, UIViewController *ov
         }
         objc_setAssociatedObject(m.view, kPACLastPresKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         PACRestoreModuleIcon(m);
-        PACCFocusStockStyle(buttonView, mid.lowercaseString);
+        PACCFocusStockStyle(buttonView, mid);
         return;
     }
 
@@ -7337,7 +7412,7 @@ static void PACEditReload(__unused CFNotificationCenterRef c,
 
 @implementation PACCRadioBridge
 + (UIControl *)buttonForKind:(NSInteger)kind {
-    NSArray<NSString *> *keys = @[@"wifi", @"cell", @"bt", @"hotspot"];
+    NSArray<NSString *> *keys = @[@"wifi", @"cell", @"bt", @"hotspot", @"air"];
     if (kind < 0 || kind >= (NSInteger)keys.count) return nil;
     UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
     if (!ov) return nil;
