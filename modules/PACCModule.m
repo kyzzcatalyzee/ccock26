@@ -506,7 +506,7 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
     id mgr = M ? ((id (*)(id, SEL))objc_msgSend)(M, NSSelectorFromString(@"sharedInstance")) : nil;
     SEL sel = NSSelectorFromString(@"isUILocked");
     if (mgr && [mgr respondsToSelector:sel]) locked = ((BOOL (*)(id, SEL))objc_msgSend)(mgr, sel);
-    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d %@ locked=%d build=R9-host-fallback ov=%d window=%@ view=%@ alpha=%.2f hidden=%d] chain:", (int)PACC_KIND, why, locked, _ov != nil,
+    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d %@ locked=%d build=R10-hidecover ov=%d window=%@ view=%@ alpha=%.2f hidden=%d] chain:", (int)PACC_KIND, why, locked, _ov != nil,
         self.view.window ? NSStringFromClass(self.view.window.class) : @"nil", NSStringFromCGRect(self.view.frame), self.view.alpha, self.view.hidden];
     int i = 0;
     for (UIView *v = self.view.superview; v && i < 8; v = v.superview, i++)
@@ -575,10 +575,43 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
     [h closeFile];
 }
 
+// 0.8.160: scan found a full-screen MTMaterialView painted AFTER our view while locked; hide it while locked, restore when unlocked
+static __weak UIView *sHiddenCover = nil;
+- (void)hideCover {
+    UIWindow *w = self.view.window;
+    BOOL locked = [self deviceLocked];
+    if (!w || !locked) {
+        if (sHiddenCover) { sHiddenCover.hidden = NO; sHiddenCover = nil; }
+        return;
+    }
+    if (sHiddenCover) { if (!sHiddenCover.hidden) sHiddenCover.hidden = YES; return; }
+    BOOL after = NO;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:w];
+    while (stack.count) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
+        if (v == self.view) after = YES;
+        else if (after && !v.hidden && v.alpha > 0.01 && [NSStringFromClass(v.class) isEqualToString:@"MTMaterialView"] &&
+                 v.bounds.size.width >= w.bounds.size.width * 0.95 && v.bounds.size.height >= w.bounds.size.height * 0.95) {
+            NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d hideCover] hiding MTMaterialView %@ a%.2f chain:", (int)PACC_KIND, NSStringFromCGRect(v.frame), v.alpha];
+            for (UIView *a = v.superview; a; a = a.superview) [out appendFormat:@" %@", NSStringFromClass(a.class)];
+            [out appendString:@" | siblings:"];
+            for (UIView *sv in v.superview.subviews) [out appendFormat:@" %@%@", NSStringFromClass(sv.class), NSStringFromCGRect(sv.frame)];
+            [out appendString:@"\n"];
+            NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"];
+            if (h) { [h seekToEndOfFile]; [h writeData:[out dataUsingEncoding:NSUTF8StringEncoding]]; [h closeFile]; }
+            v.hidden = YES; sHiddenCover = v;
+            return;
+        }
+        for (UIView *sv in [v.subviews reverseObjectEnumerator]) [stack addObject:sv];
+    }
+}
+
 - (void)syncOverlay {
     UIWindow *w = self.view.window;
     if (!w || w.hidden || _closing || ![self deviceLocked]) { [self removeOverlay]; return; }
     [self scanCovers];
+    [self removeOverlay];
+    return; // 0.8.160: window overlay disabled (its frame went wrong during transitions); the cover is hidden instead, see hideCover
     // host = the top-most ancestor below the window (the Control Center root view), so the overlay fades / moves / blurs together with it;
     // when the chain does not end at the window, the top-most ancestor we can reach is used (never give up: the pill must stay visible)
     UIView *host = self.view;
@@ -613,8 +646,7 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
         typeof(self) ss = ws;
         if (!ss || !ss.view.window) { [t invalidate]; return; }
         [ss applyLockLook];
-        if ((n++ % 6) == 0) [ss refresh];
-        if (ss->_ov) [ss renderOverlay];
+        if ((n++ % 6) == 0) { [ss refresh]; [ss hideCover]; }
     }];
     [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
     [_dl invalidate];
@@ -629,6 +661,7 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
     // 0.8.160: while the device is locked didAppear never fires (log: only willAppear locked=1), so the fix must start here
     [self applyLockLook];
     [self startTick];
+    [self hideCover];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
