@@ -552,22 +552,21 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
     done[PACC_KIND & 7] = YES;
     CGRect mine = [self.view convertRect:self.view.bounds toView:w];
     NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d cover scan] mine=%@ (paint order, views overlapping the pill)\n", (int)PACC_KIND, NSStringFromCGRect(mine)];
-    __block int idx = 0, shown = 0; __block BOOL after = NO;
-    __weak UIView *me = self.view;
-    __block void (^walk)(UIView *, int);
-    walk = ^(UIView *v, int depth) {
+    int idx = 0, shown = 0; BOOL after = NO;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:w];
+    while (stack.count) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
         idx++;
-        if (v == me) { after = YES; [out appendFormat:@"#%d ---- our view ----\n", idx]; }
+        if (v == self.view) { after = YES; [out appendFormat:@"#%d ---- our view ----\n", idx]; }
         CGRect r = [v convertRect:v.bounds toView:w];
-        if (v != me && CGRectIntersectsRect(r, mine) && !v.hidden && v.alpha > 0.01 && shown < 60 && !(v.superview == nil)) {
+        if (v != self.view && CGRectIntersectsRect(r, mine) && !v.hidden && v.alpha > 0.01 && shown < 60) {
             shown++;
             [out appendFormat:@"#%d %@%@ %@ a%.2f clip=%d filters=%lu z=%.0f bg=%@ %@\n", idx, after ? @"AFTER " : @"before ", NSStringFromClass(v.class), NSStringFromCGRect(r), v.alpha,
                 v.clipsToBounds, (unsigned long)v.layer.filters.count, v.layer.zPosition, v.backgroundColor ? @"y" : @"n", v.layer.compositingFilter ? @"compFilter" : @""];
         }
-        for (UIView *sv in v.subviews) walk(sv, depth + 1);
-    };
-    walk(w, 0);
-    walk = nil;
+        // pre-order, paint order: first subview must be popped first
+        for (UIView *sv in [v.subviews reverseObjectEnumerator]) [stack addObject:sv];
+    }
     NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"];
     if (!h) { [@"" writeToFile:@"/var/mobile/Library/Preferences/ccock26-crash.log" atomically:NO encoding:NSUTF8StringEncoding error:nil];
               h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"]; }
