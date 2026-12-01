@@ -11,9 +11,13 @@
 @interface PACC_VC_CLASS : UIViewController
 @end
 
-@interface PACC_MODULE : NSObject
-@property (nonatomic, strong) id contentModuleContext;
-@property (nonatomic, strong) PACC_VC_CLASS *controller;
+// 0.8.160: subclass the stock CCUIToggleModule (like CCScreenShot, which shows on the lock screen) instead of a bare NSObject
+@interface CCUIToggleModule : NSObject
+@end
+
+@interface PACC_MODULE : CCUIToggleModule {
+    PACC_VC_CLASS *_controller;
+}
 - (UIViewController *)contentViewController;
 - (UIViewController *)backgroundViewController;
 @end
@@ -474,18 +478,32 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     }
 }
 
+- (void)startTick {
+    [_timer invalidate];
+    __weak typeof(self) ws = self;
+    __block int n = 0;
+    _timer = [NSTimer timerWithTimeInterval:0.12 repeats:YES block:^(NSTimer *t) {
+        typeof(self) ss = ws;
+        if (!ss || !ss.view.window) { [t invalidate]; return; }
+        [ss applyLockLook];
+        if ((n++ % 6) == 0) [ss refresh];
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self diagLock:@"willAppear"];
+    // 0.8.160: while the device is locked didAppear never fires (log: only willAppear locked=1), so the fix must start here
+    [self applyLockLook];
+    [self startTick];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     [self diagLock:@"didAppear"];
     [self applyLockLook];
-    [_timer invalidate];
-    __weak typeof(self) ws = self;
-    _timer = [NSTimer scheduledTimerWithTimeInterval:0.7 repeats:YES block:^(NSTimer *t) { [ws applyLockLook]; [ws refresh]; }];
+    [self startTick];
     [self refresh];
 }
 
