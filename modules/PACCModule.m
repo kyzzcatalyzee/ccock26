@@ -44,8 +44,8 @@ static UIImage *PACCModGlyph(CGFloat pt) {
 #elif PACC_KIND == 1
     UIImage *i = PACCModPNG(@"cellularbars");
     if (i) {
-        // the bundled bars glyph looked too small in the Cellular Data module: draw it 35% bigger
-        const CGFloat k = 1.35;
+        // the bundled bars glyph looked too small in the Cellular Data module: draw it 41.75% bigger (1.35 x 1.05, +5% in 0.8.160)
+        const CGFloat k = 1.4175;
         CGSize sz = CGSizeMake(i.size.width * k, i.size.height * k);
         UIImage *src = [i imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
         i = [[[UIGraphicsImageRenderer alloc] initWithSize:sz] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
@@ -56,6 +56,8 @@ static UIImage *PACCModGlyph(CGFloat pt) {
                 [UIImage systemImageNamed:@"antenna.radiowaves.left.and.right" withConfiguration:cfg];
 #elif PACC_KIND == 3
     UIImage *i = PACCModPNG(@"personalhotspot");
+#elif PACC_KIND == 4
+    UIImage *i = [UIImage systemImageNamed:@"airplane" withConfiguration:cfg];
 #else
     UIImage *i = nil;
 #endif
@@ -93,6 +95,8 @@ static UIImage *PACCModGlyph(CGFloat pt) {
 static UIColor *PACCModOnColor(void) {
 #if PACC_KIND == 1 || PACC_KIND == 3
     return [UIColor colorWithRed:0.2 green:0.78 blue:0.35 alpha:1];
+#elif PACC_KIND == 4
+    return [UIColor colorWithRed:1.0 green:0.584 blue:0.0 alpha:1];   // iOS 26 Airplane Mode orange
 #else
     return [UIColor colorWithRed:0.25 green:0.74 blue:1.0 alpha:1];   // same blue as the Volume glyph
 #endif
@@ -146,6 +150,8 @@ static UIColor *PACCModOnColor(void) {
     _title.text = @"Cellular Data";
 #elif PACC_KIND == 2
     _title.text = @"Bluetooth";
+#elif PACC_KIND == 4
+    _title.text = @"Airplane Mode";
 #else
     _title.text = @"Hotspot";
 #endif
@@ -278,6 +284,8 @@ static UIColor *PACCModOnColor(void) {
     name = @"Cellular Data";
 #elif PACC_KIND == 2
     name = @"Bluetooth";
+#elif PACC_KIND == 4
+    name = @"Airplane Mode";
 #else
     name = @"Hotspot";
 #endif
