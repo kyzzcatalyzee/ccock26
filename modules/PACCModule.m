@@ -125,6 +125,49 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     return o;
 }
 
+// 0.8.160: rect of a layer inside the window as currently on screen: model chain, but position / transform / bounds / opacity read from each
+// layer's presentation layer (so running animations are followed exactly)
+static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alphaOut, BOOL *hiddenOut) {
+    CGFloat al = 1.0; BOOL hid = NO;
+    CGPoint pts[4];
+    CGRect b0 = (layer.presentationLayer ?: layer).bounds;
+    pts[0] = CGPointMake(CGRectGetMinX(b0), CGRectGetMinY(b0));
+    pts[1] = CGPointMake(CGRectGetMaxX(b0), CGRectGetMinY(b0));
+    pts[2] = CGPointMake(CGRectGetMinX(b0), CGRectGetMaxY(b0));
+    pts[3] = CGPointMake(CGRectGetMaxX(b0), CGRectGetMaxY(b0));
+    for (CALayer *l = layer; l && l != stop; l = l.superlayer) {
+        CALayer *q = l.presentationLayer ?: l;
+        al *= q.opacity; if (q.hidden) hid = YES;
+        CGAffineTransform t = CATransform3DGetAffineTransform(q.transform);
+        CGRect b = q.bounds;
+        CGPoint anchor = CGPointMake(b.origin.x + q.anchorPoint.x * b.size.width, b.origin.y + q.anchorPoint.y * b.size.height);
+        for (int i = 0; i < 4; i++) {
+            CGPoint d = CGPointMake(pts[i].x - anchor.x, pts[i].y - anchor.y);
+            CGPoint r = CGPointApplyAffineTransform(d, t);
+            pts[i] = CGPointMake(q.position.x + r.x, q.position.y + r.y);
+        }
+        CALayer *sp = l.superlayer;
+        if (sp && sp != stop) {
+            CALayer *sq = sp.presentationLayer ?: sp;
+            if (!CATransform3DIsIdentity(sq.sublayerTransform)) {
+                CGAffineTransform st = CATransform3DGetAffineTransform(sq.sublayerTransform);
+                CGRect sb = sq.bounds;
+                CGPoint sa = CGPointMake(sb.origin.x + sq.anchorPoint.x * sb.size.width, sb.origin.y + sq.anchorPoint.y * sb.size.height);
+                for (int i = 0; i < 4; i++) {
+                    CGPoint d = CGPointMake(pts[i].x - sa.x, pts[i].y - sa.y);
+                    CGPoint r = CGPointApplyAffineTransform(d, st);
+                    pts[i] = CGPointMake(sa.x + r.x, sa.y + r.y);
+                }
+            }
+        }
+    }
+    CGFloat x0 = pts[0].x, x1 = pts[0].x, y0 = pts[0].y, y1 = pts[0].y;
+    for (int i = 1; i < 4; i++) { x0 = MIN(x0, pts[i].x); x1 = MAX(x1, pts[i].x); y0 = MIN(y0, pts[i].y); y1 = MAX(y1, pts[i].y); }
+    if (alphaOut) *alphaOut = al;
+    if (hiddenOut) *hiddenOut = hid;
+    return CGRectMake(x0, y0, x1 - x0, y1 - y0);
+}
+
 @implementation PACC_VC_CLASS {
     UIView *_fill;
     UIImageView *_glyph;
@@ -463,7 +506,7 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     id mgr = M ? ((id (*)(id, SEL))objc_msgSend)(M, NSSelectorFromString(@"sharedInstance")) : nil;
     SEL sel = NSSelectorFromString(@"isUILocked");
     if (mgr && [mgr respondsToSelector:sel]) locked = ((BOOL (*)(id, SEL))objc_msgSend)(mgr, sel);
-    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d %@ locked=%d window=%@ view=%@ alpha=%.2f hidden=%d] chain:", (int)PACC_KIND, why, locked,
+    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d %@ locked=%d build=R9-host-fallback ov=%d window=%@ view=%@ alpha=%.2f hidden=%d] chain:", (int)PACC_KIND, why, locked, _ov != nil,
         self.view.window ? NSStringFromClass(self.view.window.class) : @"nil", NSStringFromCGRect(self.view.frame), self.view.alpha, self.view.hidden];
     int i = 0;
     for (UIView *v = self.view.superview; v && i < 8; v = v.superview, i++)
@@ -501,26 +544,58 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     _ov.layer.masksToBounds = YES;
 }
 
+- (void)scanCovers {
+    static BOOL done[8];
+    if (done[PACC_KIND & 7]) return;
+    UIWindow *w = self.view.window;
+    if (!w || self.view.bounds.size.width < 1) return;
+    done[PACC_KIND & 7] = YES;
+    CGRect mine = [self.view convertRect:self.view.bounds toView:w];
+    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d cover scan] mine=%@ (paint order, views overlapping the pill)\n", (int)PACC_KIND, NSStringFromCGRect(mine)];
+    __block int idx = 0, shown = 0; __block BOOL after = NO;
+    __weak UIView *me = self.view;
+    __block void (^walk)(UIView *, int);
+    walk = ^(UIView *v, int depth) {
+        idx++;
+        if (v == me) { after = YES; [out appendFormat:@"#%d ---- our view ----\n", idx]; }
+        CGRect r = [v convertRect:v.bounds toView:w];
+        if (v != me && CGRectIntersectsRect(r, mine) && !v.hidden && v.alpha > 0.01 && shown < 60 && !(v.superview == nil)) {
+            shown++;
+            [out appendFormat:@"#%d %@%@ %@ a%.2f clip=%d filters=%lu z=%.0f bg=%@ %@\n", idx, after ? @"AFTER " : @"before ", NSStringFromClass(v.class), NSStringFromCGRect(r), v.alpha,
+                v.clipsToBounds, (unsigned long)v.layer.filters.count, v.layer.zPosition, v.backgroundColor ? @"y" : @"n", v.layer.compositingFilter ? @"compFilter" : @""];
+        }
+        for (UIView *sv in v.subviews) walk(sv, depth + 1);
+    };
+    walk(w, 0);
+    walk = nil;
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"];
+    if (!h) { [@"" writeToFile:@"/var/mobile/Library/Preferences/ccock26-crash.log" atomically:NO encoding:NSUTF8StringEncoding error:nil];
+              h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"]; }
+    [h seekToEndOfFile];
+    [h writeData:[out dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+}
+
 - (void)syncOverlay {
     UIWindow *w = self.view.window;
     if (!w || w.hidden || _closing || ![self deviceLocked]) { [self removeOverlay]; return; }
+    [self scanCovers];
+    // host = the top-most ancestor below the window (the Control Center root view), so the overlay fades / moves / blurs together with it;
+    // when the chain does not end at the window, the top-most ancestor we can reach is used (never give up: the pill must stay visible)
+    UIView *host = self.view;
+    while (host.superview && host.superview != w) host = host.superview;
+    if (host == self.view) host = self.view.superview ?: w;
     if (!_ov) {
         _ov = [UIView new];
         _ov.userInteractionEnabled = NO;
         _ov.backgroundColor = UIColor.clearColor;
         [self renderOverlay];
     }
-    if (_ov.superview != w) [w addSubview:_ov];
-    else if (w.subviews.lastObject != _ov) [w bringSubviewToFront:_ov];
-    // follow what is on screen right now (presentation layers), not the model values the running animations are heading to
-    CALayer *pl = self.view.layer.presentationLayer ?: self.view.layer;
-    CALayer *wl = w.layer.presentationLayer ?: w.layer;
+    if (_ov.superview != host) [host addSubview:_ov];
+    else if (host.subviews.lastObject != _ov) [host bringSubviewToFront:_ov];
+    // follow what is on screen right now (presentation values), not the model values the running animations are heading to
     CGFloat al = 1.0; BOOL hid = NO;
-    for (CALayer *l = pl; l && l != wl; l = l.superlayer) {
-        CALayer *q = l.presentationLayer ?: l;
-        al *= q.opacity; if (q.hidden) hid = YES;
-    }
-    CGRect r = [pl convertRect:pl.bounds toLayer:wl];
+    CGRect r = PACCLiveRectInWindow(self.view.layer, host.layer, &al, &hid);
     _ov.frame = r;
     _ov.alpha = al;
     _ov.hidden = hid || al < 0.01;
