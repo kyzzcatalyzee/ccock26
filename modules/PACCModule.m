@@ -131,6 +131,8 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     UILabel *_title;
     UILabel *_sub;
     NSTimer *_timer;
+    CADisplayLink *_dl;
+    UIView *_ov;
     NSInteger _last;
 }
 
@@ -412,23 +414,6 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     if (st >= 0) sLastKnown = st;
     else st = (sLastKnown >= 0) ? sLastKnown : 0;
     __unused BOOL wide = [self isWide];
-    // 0.8.160 DIAGNOSTIC (locked): solid red fill + yellow glyph inside our view, and a green square added straight to the window
-    if ([self deviceLocked]) {
-        _fill.backgroundColor = UIColor.redColor; _fill.alpha = 1.0;
-        _glyph.tintColor = UIColor.yellowColor; _glyph.alpha = 1.0;
-        UIWindow *w = self.view.window;
-        if (w) {
-            UIView *m = [w viewWithTag:190777];
-            if (!m) { m = [UIView new]; m.tag = 190777; m.backgroundColor = UIColor.greenColor; m.userInteractionEnabled = NO; [w addSubview:m]; }
-            CGRect r = [self.view convertRect:self.view.bounds toView:w];
-            m.frame = CGRectMake(CGRectGetMidX(r) - 10, CGRectGetMidY(r) - 10, 20, 20);
-            [w bringSubviewToFront:m];
-        }
-        _last = -2;
-        return;
-    } else {
-        [[self.view.window viewWithTag:190777] removeFromSuperview];
-    }
     if (st == _last) return;
     _last = st;
     BOOL on = (st == 1);
@@ -495,6 +480,49 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     }
 }
 
+// 0.8.160: while locked something above our content hides it (a view added to the window itself does show), so mirror the pill into
+// an overlay on the window: its image is rendered from our own layer, its frame and alpha follow our view every frame
+- (void)removeOverlay {
+    [_ov removeFromSuperview]; _ov = nil;
+}
+
+- (void)renderOverlay {
+    if (!_ov || self.view.bounds.size.width < 1) return;
+    CGSize z = self.view.bounds.size;
+    UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
+    f.opaque = NO;
+    UIImage *img = [[[UIGraphicsImageRenderer alloc] initWithSize:z format:f] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        [self.view.layer renderInContext:c.CGContext];
+    }];
+    _ov.layer.contents = (__bridge id)img.CGImage;
+    _ov.layer.cornerRadius = [self hostRadius];
+    _ov.layer.cornerCurve = kCACornerCurveContinuous;
+    _ov.layer.masksToBounds = YES;
+}
+
+- (void)syncOverlay {
+    UIWindow *w = self.view.window;
+    if (!w || ![self deviceLocked]) { [self removeOverlay]; return; }
+    if (!_ov) {
+        _ov = [UIView new];
+        _ov.userInteractionEnabled = NO;
+        _ov.backgroundColor = UIColor.clearColor;
+        [self renderOverlay];
+    }
+    if (_ov.superview != w) [w addSubview:_ov];
+    else if (w.subviews.lastObject != _ov) [w bringSubviewToFront:_ov];
+    CGFloat al = 1.0; BOOL hid = NO;
+    for (UIView *v = self.view; v && v != w; v = v.superview) { al *= v.alpha; if (v.hidden) hid = YES; }
+    _ov.frame = [self.view convertRect:self.view.bounds toView:w];
+    _ov.alpha = al;
+    _ov.hidden = hid;
+}
+
+- (void)dlTick:(CADisplayLink *)l {
+    if (!self.view.window) { [l invalidate]; _dl = nil; [self removeOverlay]; return; }
+    [self syncOverlay];
+}
+
 - (void)startTick {
     [_timer invalidate];
     __weak typeof(self) ws = self;
@@ -504,8 +532,12 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
         if (!ss || !ss.view.window) { [t invalidate]; return; }
         [ss applyLockLook];
         if ((n++ % 6) == 0) [ss refresh];
+        if (ss->_ov) [ss renderOverlay];
     }];
     [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
+    [_dl invalidate];
+    _dl = [CADisplayLink displayLinkWithTarget:self selector:@selector(dlTick:)];
+    [_dl addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -527,9 +559,11 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
     [_timer invalidate]; _timer = nil;
+    [_dl invalidate]; _dl = nil;
+    [self removeOverlay];
 }
 
-- (void)dealloc { [_timer invalidate]; }
+- (void)dealloc { [_timer invalidate]; [_dl invalidate]; [_ov removeFromSuperview]; }
 
 - (CGFloat)preferredExpandedContentHeight { return 0; }
 - (CGFloat)preferredExpandedContentWidth { return 0; }
