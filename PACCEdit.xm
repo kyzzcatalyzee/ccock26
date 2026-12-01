@@ -1906,61 +1906,73 @@ static void PACCFocusAppendChevron(UILabel *any) {
 static const void *kPACFocusRBKey = &kPACFocusRBKey;
 static const void *kPACFocusCompactKey = &kPACFocusCompactKey;
 static const void *kPACFocusHiddenKey = &kPACFocusHiddenKey;
+static const void *kPACFocusDiscHiddenKey = &kPACFocusDiscHiddenKey;
 static __weak UIView *gPACFocusCompactRoot;
+static BOOL gPACFocusInSetT = NO;
 static void PACCFocusHideLabels(UIView *start, BOOL hide) {
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:start];
     NSUInteger n = 0;
     while (q.count && n++ < 80) {
         UIView *x = q.lastObject; [q removeLastObject];
         if ([x isKindOfClass:UILabel.class] || x.tag == kPACFocusChevronTag) {
-            if (hide) { if (x.alpha > 0.0) { objc_setAssociatedObject(x, kPACFocusHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.alpha = 0.0; } }
-            else if ([objc_getAssociatedObject(x, kPACFocusHiddenKey) boolValue]) { objc_setAssociatedObject(x, kPACFocusHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.alpha = 1.0; }
+            if (hide) { if (!x.hidden) { objc_setAssociatedObject(x, kPACFocusHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.hidden = YES; } }
+            else if ([objc_getAssociatedObject(x, kPACFocusHiddenKey) boolValue]) { objc_setAssociatedObject(x, kPACFocusHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.hidden = NO; }
         }
         [q addObjectsFromArray:x.subviews];
     }
 }
-// 1x1 Focus: scale the round button so its disc fills the whole module (like the other 1x1 modules), centred, no labels, glyph at its natural size
-static void PACCFocusApplyCompact(UIView *rb) {
-    UIView *root = gPACFocusCompactRoot;
-    UIView *host = rb.superview;
-    if (!root || !host) return;
-    UIView *circle = nil;
-    for (UIView *sv in rb.subviews) if ([NSStringFromClass(sv.class) isEqualToString:@"CCUIRoundButton"]) { circle = sv; break; }
-    CGFloat cw = circle ? CGRectGetWidth(circle.bounds) : 54.0;
-    if (cw < 10.0) cw = 54.0;
-    CGFloat side = MIN(CGRectGetWidth(root.bounds), CGRectGetHeight(root.bounds));
-    if (side < 10.0) return;
-    CGFloat k = side / cw;
-    if (circle) {
-        CGPoint c = CGPointMake(CGRectGetMidX(rb.bounds), CGRectGetMidY(rb.bounds));
-        if (fabs(circle.center.x - c.x) > 0.5 || fabs(circle.center.y - c.y) > 0.5) circle.center = c;
+static UIView *PACCFocusCircle(UIView *rb) {
+    for (UIView *sv in rb.subviews) if ([NSStringFromClass(sv.class) isEqualToString:@"CCUIRoundButton"]) return sv;
+    return nil;
+}
+// hide (or restore) everything inside the round button except the glyph: the disc / material behind the logo
+static void PACCFocusHideDisc(UIView *circle, BOOL hide) {
+    if (!circle) return;
+    NSArray<UIView *> *hosts = PACCompactGlyphHosts(circle);
+    for (UIView *sv in circle.subviews) {
+        BOOL keep = NO;
+        for (UIView *h in hosts) if (h == sv || [h isDescendantOfView:sv]) { keep = YES; break; }
+        if (keep) continue;
+        if (hide) { if (!sv.hidden) { objc_setAssociatedObject(sv, kPACFocusDiscHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); sv.hidden = YES; } }
+        else if ([objc_getAssociatedObject(sv, kPACFocusDiscHiddenKey) boolValue]) { objc_setAssociatedObject(sv, kPACFocusDiscHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); sv.hidden = NO; }
     }
-    CGPoint want = [root convertPoint:CGPointMake(CGRectGetMidX(root.bounds), CGRectGetMidY(root.bounds)) toView:host];
-    CGAffineTransform t = CGAffineTransformMake(k, 0, 0, k, want.x - rb.center.x, want.y - rb.center.y);
-    if (!CGAffineTransformEqualToTransform(rb.transform, t)) rb.transform = t;
-    if (circle) for (UIView *g in PACCompactGlyphHosts(circle))
-        if (!CGAffineTransformIsIdentity(g.transform)) g.transform = CGAffineTransformIdentity;
-    PACCFocusHideLabels(root, YES);
+    if (hide) {
+        if (circle.backgroundColor) circle.backgroundColor = UIColor.clearColor;
+        if (circle.layer.borderWidth > 0) circle.layer.borderWidth = 0;
+    }
+}
+// the transform the round button must have right now (the stock layout resets it, which made the logo jump big / small while resizing)
+static CGAffineTransform PACCFocusDesiredTransform(UIView *rb) {
+    UIView *host = rb.superview;
+    if ([objc_getAssociatedObject(rb, kPACFocusCompactKey) boolValue]) {
+        UIView *root = gPACFocusCompactRoot;
+        if (!root || !host) return CGAffineTransformIdentity;
+        CGPoint want = [root convertPoint:CGPointMake(CGRectGetMidX(root.bounds), CGRectGetMidY(root.bounds)) toView:host];
+        return CGAffineTransformMakeTranslation(want.x - rb.center.x, want.y - rb.center.y);
+    }
+    CGFloat ty = 0.0;
+    if (host) ty = CGRectGetHeight(host.bounds) * 0.5 - rb.center.y;
+    if (fabs(ty) > 6.0) ty = 0.0;
+    return CGAffineTransformMake(0.82, 0, 0, 0.82, 0, ty);
 }
 static void PACCFocusApplyRB(UIView *rb) {
-    if ([objc_getAssociatedObject(rb, kPACFocusCompactKey) boolValue]) { PACCFocusApplyCompact(rb); return; }
-    CGFloat ty = 0.0;
-    if (rb.superview) ty = CGRectGetHeight(rb.superview.bounds) * 0.5 - rb.center.y;
-    if (fabs(ty) > 6.0) ty = 0.0;
-    CGAffineTransform t = CGAffineTransformMake(0.82, 0, 0, 0.82, 0, ty);
-    if (!CGAffineTransformEqualToTransform(rb.transform, t)) rb.transform = t;
-    // the inner round button sometimes comes back 54x54 at {2.5,0} (log) which puts the circle 3pt below the glyph: recentre it
-    for (UIView *sv in rb.subviews)
-        if ([NSStringFromClass(sv.class) isEqualToString:@"CCUIRoundButton"]) {
-            CGPoint c = CGPointMake(CGRectGetMidX(rb.bounds), CGRectGetMidY(rb.bounds));
-            if (fabs(sv.center.x - c.x) > 0.5 || fabs(sv.center.y - c.y) > 0.5) sv.center = c;
-            // 0.8.153: the circle stays as it was (size unchanged); only the glyph inside it is bigger
-            NSArray<UIView *> *gl = PACCompactGlyphHosts(sv);
-            for (UIView *g in gl) {
-                CGAffineTransform gt = CGAffineTransformMakeScale(1.5, 1.5);
-                if (!CGAffineTransformEqualToTransform(g.transform, gt)) g.transform = gt;
-            }
+    BOOL compact = [objc_getAssociatedObject(rb, kPACFocusCompactKey) boolValue];
+    UIView *circle = PACCFocusCircle(rb);
+    if (circle) {
+        // the round button flips between 53.5 and 60pt while the module is resized: keep it at 60, centred
+        CGPoint c = CGPointMake(CGRectGetMidX(rb.bounds), CGRectGetMidY(rb.bounds));
+        if (fabs(CGRectGetWidth(circle.bounds) - 60.0) > 0.5) circle.bounds = CGRectMake(0, 0, 60.0, 60.0);
+        if (fabs(circle.center.x - c.x) > 0.5 || fabs(circle.center.y - c.y) > 0.5) circle.center = c;
+        for (UIView *g in PACCompactGlyphHosts(circle)) {
+            // stock mode: only the glyph is bigger (1.5x), the disc stays; compact: glyph at its natural size
+            CGAffineTransform gt = compact ? CGAffineTransformIdentity : CGAffineTransformMakeScale(1.5, 1.5);
+            if (!CGAffineTransformEqualToTransform(g.transform, gt)) g.transform = gt;
         }
+        if (compact) PACCFocusHideDisc(circle, YES);
+    }
+    if (compact) PACCFocusHideLabels(gPACFocusCompactRoot ?: rb.superview, YES);
+    CGAffineTransform t = PACCFocusDesiredTransform(rb);
+    if (!CGAffineTransformEqualToTransform(rb.transform, t)) { gPACFocusInSetT = YES; rb.transform = t; gPACFocusInSetT = NO; }
 }
 static BOOL PACCDeviceIsUILocked(void) {
     Class M = NSClassFromString(@"SBLockScreenManager");
@@ -1974,6 +1986,10 @@ static void PACCLIQRemoveGlassFrom(UIView *host) {
 }
 
 %hook CCUILabeledRoundButton
+- (void)setTransform:(CGAffineTransform)t {
+    if (gEnabled && !gPACFocusInSetT && [objc_getAssociatedObject(self, kPACFocusRBKey) boolValue]) t = PACCFocusDesiredTransform((UIView *)self);
+    %orig(t);
+}
 - (void)layoutSubviews {
     %orig;
     if (gEnabled && [objc_getAssociatedObject(self, kPACFocusRBKey) boolValue]) PACCFocusApplyRB((UIView *)self);
@@ -2005,7 +2021,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *mid) {
             gPACFocusCompactRoot = root;
             objc_setAssociatedObject(crb, kPACFocusCompactKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             objc_setAssociatedObject(crb, kPACFocusRBKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            PACCFocusApplyCompact(crb);
+            PACCFocusApplyRB(crb);
         }
         return;
     }
@@ -2013,7 +2029,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *mid) {
         gPACFocusCompact = NO;
         if (crb) {
             objc_setAssociatedObject(crb, kPACFocusCompactKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            crb.transform = CGAffineTransformIdentity;
+            PACCFocusHideDisc(PACCFocusCircle(crb), NO);
         }
         PACCFocusHideLabels(root, NO);
     }
