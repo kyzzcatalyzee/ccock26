@@ -412,6 +412,23 @@ static NSString *PACCLockProbe(id obj, NSString *label) {
     if (st >= 0) sLastKnown = st;
     else st = (sLastKnown >= 0) ? sLastKnown : 0;
     __unused BOOL wide = [self isWide];
+    // 0.8.160 DIAGNOSTIC (locked): solid red fill + yellow glyph inside our view, and a green square added straight to the window
+    if ([self deviceLocked]) {
+        _fill.backgroundColor = UIColor.redColor; _fill.alpha = 1.0;
+        _glyph.tintColor = UIColor.yellowColor; _glyph.alpha = 1.0;
+        UIWindow *w = self.view.window;
+        if (w) {
+            UIView *m = [w viewWithTag:190777];
+            if (!m) { m = [UIView new]; m.tag = 190777; m.backgroundColor = UIColor.greenColor; m.userInteractionEnabled = NO; [w addSubview:m]; }
+            CGRect r = [self.view convertRect:self.view.bounds toView:w];
+            m.frame = CGRectMake(CGRectGetMidX(r) - 10, CGRectGetMidY(r) - 10, 20, 20);
+            [w bringSubviewToFront:m];
+        }
+        _last = -2;
+        return;
+    } else {
+        [[self.view.window viewWithTag:190777] removeFromSuperview];
+    }
     if (st == _last) return;
     _last = st;
     BOOL on = (st == 1);
