@@ -506,7 +506,7 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
     id mgr = M ? ((id (*)(id, SEL))objc_msgSend)(M, NSSelectorFromString(@"sharedInstance")) : nil;
     SEL sel = NSSelectorFromString(@"isUILocked");
     if (mgr && [mgr respondsToSelector:sel]) locked = ((BOOL (*)(id, SEL))objc_msgSend)(mgr, sel);
-    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d %@ locked=%d window=%@ view=%@ alpha=%.2f hidden=%d] chain:", (int)PACC_KIND, why, locked,
+    NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d %@ locked=%d build=R9-host-fallback ov=%d window=%@ view=%@ alpha=%.2f hidden=%d] chain:", (int)PACC_KIND, why, locked, _ov != nil,
         self.view.window ? NSStringFromClass(self.view.window.class) : @"nil", NSStringFromCGRect(self.view.frame), self.view.alpha, self.view.hidden];
     int i = 0;
     for (UIView *v = self.view.superview; v && i < 8; v = v.superview, i++)
@@ -552,22 +552,21 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
     done[PACC_KIND & 7] = YES;
     CGRect mine = [self.view convertRect:self.view.bounds toView:w];
     NSMutableString *out = [NSMutableString stringWithFormat:@"\n[module %d cover scan] mine=%@ (paint order, views overlapping the pill)\n", (int)PACC_KIND, NSStringFromCGRect(mine)];
-    __block int idx = 0, shown = 0; __block BOOL after = NO;
-    __weak UIView *me = self.view;
-    __block void (^walk)(UIView *, int);
-    walk = ^(UIView *v, int depth) {
+    int idx = 0, shown = 0; BOOL after = NO;
+    NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:w];
+    while (stack.count) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
         idx++;
-        if (v == me) { after = YES; [out appendFormat:@"#%d ---- our view ----\n", idx]; }
+        if (v == self.view) { after = YES; [out appendFormat:@"#%d ---- our view ----\n", idx]; }
         CGRect r = [v convertRect:v.bounds toView:w];
-        if (v != me && CGRectIntersectsRect(r, mine) && !v.hidden && v.alpha > 0.01 && shown < 60 && !(v.superview == nil)) {
+        if (v != self.view && CGRectIntersectsRect(r, mine) && !v.hidden && v.alpha > 0.01 && shown < 60) {
             shown++;
             [out appendFormat:@"#%d %@%@ %@ a%.2f clip=%d filters=%lu z=%.0f bg=%@ %@\n", idx, after ? @"AFTER " : @"before ", NSStringFromClass(v.class), NSStringFromCGRect(r), v.alpha,
                 v.clipsToBounds, (unsigned long)v.layer.filters.count, v.layer.zPosition, v.backgroundColor ? @"y" : @"n", v.layer.compositingFilter ? @"compFilter" : @""];
         }
-        for (UIView *sv in v.subviews) walk(sv, depth + 1);
-    };
-    walk(w, 0);
-    walk = nil;
+        // pre-order, paint order: first subview must be popped first
+        for (UIView *sv in [v.subviews reverseObjectEnumerator]) [stack addObject:sv];
+    }
     NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"];
     if (!h) { [@"" writeToFile:@"/var/mobile/Library/Preferences/ccock26-crash.log" atomically:NO encoding:NSUTF8StringEncoding error:nil];
               h = [NSFileHandle fileHandleForWritingAtPath:@"/var/mobile/Library/Preferences/ccock26-crash.log"]; }
@@ -579,17 +578,18 @@ static CGRect PACCLiveRectInWindow(CALayer *layer, CALayer *stop, CGFloat *alpha
 - (void)syncOverlay {
     UIWindow *w = self.view.window;
     if (!w || w.hidden || _closing || ![self deviceLocked]) { [self removeOverlay]; return; }
-    // host = the window's direct child that contains us (the Control Center root view): the overlay then fades / moves / blurs together with it
+    [self scanCovers];
+    // host = the top-most ancestor below the window (the Control Center root view), so the overlay fades / moves / blurs together with it;
+    // when the chain does not end at the window, the top-most ancestor we can reach is used (never give up: the pill must stay visible)
     UIView *host = self.view;
     while (host.superview && host.superview != w) host = host.superview;
-    if (host.superview != w) { [self removeOverlay]; return; }
+    if (host == self.view) host = self.view.superview ?: w;
     if (!_ov) {
         _ov = [UIView new];
         _ov.userInteractionEnabled = NO;
         _ov.backgroundColor = UIColor.clearColor;
         [self renderOverlay];
     }
-    [self scanCovers];
     if (_ov.superview != host) [host addSubview:_ov];
     else if (host.subviews.lastObject != _ov) [host bringSubviewToFront:_ov];
     // follow what is on screen right now (presentation values), not the model values the running animations are heading to
