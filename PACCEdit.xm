@@ -1925,20 +1925,52 @@ static UIView *PACCFocusCircle(UIView *rb) {
     for (UIView *sv in rb.subviews) if ([NSStringFromClass(sv.class) isEqualToString:@"CCUIRoundButton"]) return sv;
     return nil;
 }
-// hide (or restore) everything inside the round button except the glyph: the disc / material behind the logo
-static void PACCFocusHideDisc(UIView *circle, BOOL hide) {
-    if (!circle) return;
-    NSArray<UIView *> *hosts = PACCompactGlyphHosts(circle);
-    for (UIView *sv in circle.subviews) {
-        BOOL keep = NO;
-        for (UIView *h in hosts) if (h == sv || [h isDescendantOfView:sv]) { keep = YES; break; }
-        if (keep) continue;
-        if (hide) { if (!sv.hidden) { objc_setAssociatedObject(sv, kPACFocusDiscHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); sv.hidden = YES; } }
-        else if ([objc_getAssociatedObject(sv, kPACFocusDiscHiddenKey) boolValue]) { objc_setAssociatedObject(sv, kPACFocusDiscHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); sv.hidden = NO; }
+// 0.8.160: the whole module (container) the compact Focus lives in: labels / outer material are looked for there
+static UIView *PACCFocusScope(UIView *root) {
+    UIView *v = root;
+    for (int i = 0; v && i < 8; i++) {
+        if ([NSStringFromClass(v.class) isEqualToString:@"CCUIContentModuleContainerView"]) return v;
+        v = v.superview;
     }
-    if (hide) {
-        if (circle.backgroundColor) circle.backgroundColor = UIColor.clearColor;
-        if (circle.layer.borderWidth > 0) circle.layer.borderWidth = 0;
+    return root.superview ?: root;
+}
+static BOOL PACCFocusLabelInCompact(UIView *l) {
+    UIView *root = gPACFocusCompactRoot;
+    if (!gPACFocusCompact || !root) return NO;
+    UIView *scope = PACCFocusScope(root);
+    return scope && [l isDescendantOfView:scope];
+}
+// hide (or restore) the OUTER module material / glass (everything in the module that is not the round button's branch)
+static void PACCFocusHideOuter(UIView *root, UIView *rb, BOOL hide) {
+    UIView *scope = PACCFocusScope(root);
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:scope];
+    NSUInteger n = 0;
+    while (q.count && n++ < 120) {
+        UIView *x = q.lastObject; [q removeLastObject];
+        for (UIView *sv in x.subviews) {
+            if (rb && sv == rb) continue; // the round button (disc + glyph) stays untouched
+            if (rb && [rb isDescendantOfView:sv]) { [q addObject:sv]; continue; }
+            NSString *cls = NSStringFromClass(sv.class);
+            BOOL mat = sv.tag == 190001 || [cls containsString:@"MTMaterial"] || [cls containsString:@"MaterialView"] ||
+                       [cls containsString:@"Backdrop"] || [sv isKindOfClass:UIVisualEffectView.class] ||
+                       (kClsCABackdropLayer && [sv.layer isKindOfClass:kClsCABackdropLayer]);
+            if (mat) {
+                if (hide) { if (!sv.hidden) { objc_setAssociatedObject(sv, kPACFocusDiscHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); sv.hidden = YES; } }
+                else if ([objc_getAssociatedObject(sv, kPACFocusDiscHiddenKey) boolValue]) { objc_setAssociatedObject(sv, kPACFocusDiscHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); sv.hidden = NO; }
+            } else [q addObject:sv];
+        }
+    }
+    for (NSString *key in @[@"moduleMaterialView", @"backgroundView", @"_backgroundView"]) {
+        for (UIView *h in @[root, scope]) {
+            @try {
+                id bg = [h valueForKey:key];
+                if ([bg isKindOfClass:UIView.class]) {
+                    UIView *b = bg;
+                    if (hide) { if (!b.hidden) { objc_setAssociatedObject(b, kPACFocusDiscHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); b.hidden = YES; } }
+                    else if ([objc_getAssociatedObject(b, kPACFocusDiscHiddenKey) boolValue]) { objc_setAssociatedObject(b, kPACFocusDiscHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); b.hidden = NO; }
+                }
+            } @catch (__unused NSException *e) {}
+        }
     }
 }
 // the transform the round button must have right now (the stock layout resets it, which made the logo jump big / small while resizing)
@@ -1948,7 +1980,10 @@ static CGAffineTransform PACCFocusDesiredTransform(UIView *rb) {
         UIView *root = gPACFocusCompactRoot;
         if (!root || !host) return CGAffineTransformIdentity;
         CGPoint want = [root convertPoint:CGPointMake(CGRectGetMidX(root.bounds), CGRectGetMidY(root.bounds)) toView:host];
-        return CGAffineTransformMakeTranslation(want.x - rb.center.x, want.y - rb.center.y);
+        // the 60pt disc grows to fill the 1x1 pill (like the other 1x1 modules)
+        CGFloat k = MIN(CGRectGetWidth(root.bounds), CGRectGetHeight(root.bounds)) / 60.0;
+        if (k < 0.5 || k > 3.0) k = 1.0;
+        return CGAffineTransformMake(k, 0, 0, k, want.x - rb.center.x, want.y - rb.center.y);
     }
     CGFloat ty = 0.0;
     if (host) ty = CGRectGetHeight(host.bounds) * 0.5 - rb.center.y;
@@ -1965,12 +2000,23 @@ static void PACCFocusApplyRB(UIView *rb) {
         if (fabs(circle.center.x - c.x) > 0.5 || fabs(circle.center.y - c.y) > 0.5) circle.center = c;
         for (UIView *g in PACCompactGlyphHosts(circle)) {
             // stock mode: only the glyph is bigger (1.5x), the disc stays; compact: glyph at its natural size
-            CGAffineTransform gt = compact ? CGAffineTransformIdentity : CGAffineTransformMakeScale(1.5, 1.5);
+            // compact: rb is scaled by k to fill the pill, so the glyph gets 1.23 / k to look as big as the 2x1 one (1.5 * 0.82)
+            CGFloat gs = 1.5;
+            if (compact) {
+                UIView *root = gPACFocusCompactRoot;
+                CGFloat k = root ? MIN(CGRectGetWidth(root.bounds), CGRectGetHeight(root.bounds)) / 60.0 : 1.0;
+                if (k < 0.5 || k > 3.0) k = 1.0;
+                gs = 1.23 / k;
+            }
+            CGAffineTransform gt = CGAffineTransformMakeScale(gs, gs);
             if (!CGAffineTransformEqualToTransform(g.transform, gt)) g.transform = gt;
         }
-        if (compact) PACCFocusHideDisc(circle, YES);
     }
-    if (compact) PACCFocusHideLabels(gPACFocusCompactRoot ?: rb.superview, YES);
+    if (compact) {
+        UIView *scope = PACCFocusScope(gPACFocusCompactRoot ?: rb);
+        PACCFocusHideLabels(scope, YES);
+        PACCFocusHideOuter(gPACFocusCompactRoot ?: rb, rb, YES);
+    }
     CGAffineTransform t = PACCFocusDesiredTransform(rb);
     if (!CGAffineTransformEqualToTransform(rb.transform, t)) { gPACFocusInSetT = YES; rb.transform = t; gPACFocusInSetT = NO; }
 }
@@ -2029,9 +2075,9 @@ static void PACCFocusStockStyle(UIView *root, NSString *mid) {
         gPACFocusCompact = NO;
         if (crb) {
             objc_setAssociatedObject(crb, kPACFocusCompactKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            PACCFocusHideDisc(PACCFocusCircle(crb), NO);
+            PACCFocusHideOuter(root, crb, NO);
         }
-        PACCFocusHideLabels(root, NO);
+        PACCFocusHideLabels(PACCFocusScope(root), NO);
     }
     if (CGRectGetWidth(root.bounds) < 120.0 || CGRectGetHeight(root.bounds) > 100.0) return;
     UIView *rb = nil;
@@ -2131,6 +2177,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *mid) {
 }
 - (void)layoutSubviews {
     %orig;
+    if (gPACFocusCompact && !self.hidden && PACCFocusLabelInCompact((UIView *)self)) self.hidden = YES;
     if (PACCFocusIsStatusLabel((UILabel *)self) && self.alpha != 0.0) self.alpha = 0.0;
     if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
@@ -2141,7 +2188,8 @@ static void PACCFocusStockStyle(UIView *root, NSString *mid) {
     if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)setHidden:(BOOL)h {
-    %orig;
+    if (gPACFocusCompact && !h && PACCFocusLabelInCompact((UIView *)self)) h = YES;
+    %orig(h);
     if (gEnabled && !gPACFocusInStyle && PACCIsFocusTitle(self)) PACCFocusAppendChevron(self);
 }
 - (void)setAttributedText:(NSAttributedString *)text {
