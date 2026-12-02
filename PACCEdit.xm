@@ -1911,6 +1911,7 @@ static __weak UIView *gPACFocusCompactRoot;
 static BOOL gPACFocusInSetT = NO;
 static BOOL gPACFocusExpanded = NO; // the Focus module is expanded (long press): the compact 1x1 style must not touch the expanded card
 static void PACCFocusHideLabels(UIView *start, BOOL hide) {
+    if (!start) return;
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:start];
     NSUInteger n = 0;
     while (q.count && n++ < 80) {
@@ -1955,6 +1956,7 @@ static BOOL PACCFocusLabelInCompact(UIView *l) {
 }
 // hide (or restore) the OUTER module material / glass (everything in the module that is not the round button's branch)
 static void PACCFocusHideOuter(UIView *root, UIView *rb, BOOL hide) {
+    if (!root) return;
     UIView *scope = PACCFocusScope(root);
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:scope];
     NSUInteger n = 0;

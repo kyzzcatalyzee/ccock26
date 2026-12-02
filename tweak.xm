@@ -142,8 +142,11 @@ static void PACCAttrSetGrabberHidden(UIView *attr, BOOL hide) { PACCAttrSetGrabb
 %hook CCUISensorAttributionCompactControl
 - (void)layoutSubviews {
     %orig;
+    static BOOL busy = NO;
     UIView *v = (UIView *)(id)self;
-    if (!gEnabled || !kPACPortScaleOn || PACCLandscapeNow() || !v.window || !v.superview) return;
+    if (busy || !gEnabled || !kPACPortScaleOn || PACCLandscapeNow() || !v.window || !v.superview) return;
+    busy = YES;
+    @try {
     UIView *plus = nil;
     {
         NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:v.window];
@@ -165,19 +168,13 @@ static void PACCAttrSetGrabberHidden(UIView *attr, BOOL hide) { PACCAttrSetGrabb
     }
     BOOL visible = !v.hidden && v.alpha > 0.01;
     PACCAttrSetGrabberHidden(v, visible);
+    } @catch (__unused NSException *e) {}
+    busy = NO;
 }
 - (void)didMoveToWindow {
     UIWindow *old = ((UIView *)(id)self).window;
     %orig;
     if (!((UIView *)(id)self).window && old) PACCAttrSetGrabberHiddenIn(old, nil, NO);
-}
-- (void)setHidden:(BOOL)h {
-    %orig;
-    if (gEnabled) PACCAttrSetGrabberHidden((UIView *)(id)self, !h && ((UIView *)(id)self).alpha > 0.01);
-}
-- (void)setAlpha:(CGFloat)a {
-    %orig;
-    if (gEnabled) PACCAttrSetGrabberHidden((UIView *)(id)self, !((UIView *)(id)self).hidden && a > 0.01);
 }
 %end
 
