@@ -185,7 +185,7 @@ static void PACCAttrUpdate(UIView *v) {
         static NSString *lastLog;
         NSString *line = [NSString stringWithFormat:@"attribution: plus %d win %@ targetY %.1f c0 %.1f scale %.2f dy %.1f old %.1f frame %@ ty %.1f", plus != nil, NSStringFromClass(w.class), targetY, c0.y, scale, dy, old, NSStringFromCGRect(v.frame), v.transform.ty];
         if (![line isEqualToString:lastLog]) { lastLog = line; PACCSizeLog(line); }
-        if (dy < -60.0 && dy > -260.0 && fabs(dy - old) > 0.5) { // other values are the open/close slide animation of the header
+        if (v.frame.origin.y < 150.0 && fabs(dy) < 200.0 && fabs(dy - old) > 0.5) { // frame.y 600+ = the open/close slide animation of the header: ignore
             objc_setAssociatedObject(v, kPACCAttrDYKey, @(dy), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             v.transform = CGAffineTransformIdentity; // the setTransform hook adds dy
         }
@@ -254,6 +254,14 @@ static void PACCStatusLeafExtent(UIView *root, UIWindow *win, CGFloat *minX, CGF
         if (v.subviews.count == 0) {
             CGRect b = v.bounds;
             if (CGRectGetWidth(b) < 1.0) continue;
+            // only what is really drawn: log/photo showed invisible leaves (empty carrier / signal items in airplane mode) pushing the
+            // left group 13pt outside the grid
+            BOOL drawn;
+            if ([v isKindOfClass:UIImageView.class]) drawn = ((UIImageView *)v).image != nil || ((UIImageView *)v).highlightedImage != nil;
+            else if ([v isKindOfClass:UILabel.class]) drawn = ((UILabel *)v).text.length > 0 || ((UILabel *)v).attributedText.length > 0;
+            else drawn = v.layer.contents != nil || v.layer.sublayers.count > 0 ||
+                         (v.backgroundColor && CGColorGetAlpha(v.backgroundColor.CGColor) > 0.01);
+            if (!drawn) continue;
             CGRect r = [v.layer convertRect:b toLayer:win.layer];
             if (CGRectGetMinX(r) < *minX) *minX = CGRectGetMinX(r);
             if (CGRectGetMaxX(r) > *maxX) *maxX = CGRectGetMaxX(r);
@@ -301,19 +309,33 @@ static void PACCRelayoutStatusBars(void);
     BOOL haveGrid = on && PACCGridEdges(win, &gl, &gr);
     static NSString *lastDump;
     NSMutableString *dump = [NSMutableString string];
+    // 1st pass: extent of ALL items of each side together (the battery view is its own subview next to the percentage label: moving
+    // each one by its own dx made the battery land on top of the percentage)
+    CGFloat sideMin[2] = {1e9, 1e9}, sideMax[2] = {-1e9, -1e9};
+    if (on) {
+        for (UIView *r in me.subviews) {
+            CGFloat rw = CGRectGetWidth(r.bounds);
+            if (rw < 20.0 || rw > w * 0.8) continue;
+            int side = r.center.x < w * 0.5 ? 1 : 0;
+            CGFloat mn = 1e9, mx = -1e9;
+            PACCStatusLeafExtent(r, win, &mn, &mx);
+            if (mx < mn) continue;
+            sideMin[side] = MIN(sideMin[side], mn - r.transform.tx);
+            sideMax[side] = MAX(sideMax[side], mx - r.transform.tx);
+        }
+    }
     for (UIView *r in me.subviews) {
         CGFloat rw = CGRectGetWidth(r.bounds);
         if (rw < 20.0 || rw > w * 0.8) { if (!CGAffineTransformIsIdentity(r.transform)) r.transform = CGAffineTransformIdentity; continue; }
         BOOL leftSide = r.center.x < w * 0.5;
+        int side = leftSide ? 1 : 0;
         CGFloat dx = 0.0;
         if (on) {
-            CGFloat mn = 1e9, mx = -1e9;
-            PACCStatusLeafExtent(r, win, &mn, &mx);
-            if (mx >= mn) {
-                CGFloat baseMin = mn - r.transform.tx, baseMax = mx - r.transform.tx;
+            CGFloat baseMin = sideMin[side], baseMax = sideMax[side];
+            if (baseMax >= baseMin) {
                 if (haveGrid) dx = leftSide ? (gl + kPACCStatusInset - baseMin) : (gr - kPACCStatusInset - baseMax);
                 else dx = leftSide ? 34.0 : -34.0;
-                dx = MAX(-80.0, MIN(80.0, dx));
+                dx = MAX(-120.0, MIN(120.0, dx));
                 // closing: the right items (battery) move out of the way of the real status bar items as the stock slide brings
                 // the bar over them; driven only by the stock bar's own position, no timing of our own
                 if (closing && !leftSide) dx *= (1.0 - gPACCStatusLand);
