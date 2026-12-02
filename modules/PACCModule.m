@@ -269,7 +269,8 @@ static UIColor *PACCModOnColor(void) {
     if (st >= 0) {
         if (st != [[NSUserDefaults standardUserDefaults] integerForKey:lastKey] + 0 || ![[NSUserDefaults standardUserDefaults] objectForKey:lastKey])
             [[NSUserDefaults standardUserDefaults] setInteger:st forKey:lastKey];
-    } else if ([self deviceLocked]) {
+    } else {
+        // 0.8.160: never show "Unavailable": when the bridge cannot answer (locked, module not loaded yet) keep the last known state
         id v = [[NSUserDefaults standardUserDefaults] objectForKey:lastKey];
         st = v ? [v integerValue] : 0;
     }
