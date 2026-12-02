@@ -69,30 +69,35 @@ static UIView *PACCFindModuleGrid(UIView *root) {
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = %orig;
     if (!gEnabled || !kPACPortScaleOn || !hit || gCCAModuleExpanded) return hit;
-    // log (0.8.160): y95/y125 landed on CCUIScrollView, y150 on the module: the first row is shifted up by the grid transform, so the stock hit
-    // test (model frames) misses it and the scroll view gets the touch. Look for the module by its ON-SCREEN rect instead.
-    BOOL ctrl = NO, inModule = NO, scroll = NO;
+    // log (0.8.160): the first row is shifted up by the grid transform, so the stock hit test (model frames) misses it and the scroll view
+    // (or the collection view) gets the touch. Look for the module (stock container or our clone, also on the extra pages) by its ON-SCREEN rect.
+    BOOL ctrl = NO, inModule = NO, grid0 = NO;
+    NSMutableString *chain = [NSMutableString string];
     for (UIView *v = hit; v; v = v.superview) {
         NSString *cn = NSStringFromClass(v.class);
         if ([v isKindOfClass:UIControl.class]) ctrl = YES;
-        if ([cn containsString:@"ContentModuleContainerView"]) inModule = YES;
-        if ([cn isEqualToString:@"CCUIScrollView"]) scroll = YES;
+        if ([cn containsString:@"ContentModuleContainerView"] || v.tag == 182200) inModule = YES;
+        if ([cn isEqualToString:@"CCUIScrollView"] || [cn isEqualToString:@"CCUIModuleCollectionView"]) grid0 = YES;
+        if (chain.length < 260) [chain appendFormat:@"%@<", cn];
     }
-    if (ctrl || inModule || !scroll) return hit;
+    if (ctrl || inModule || !grid0) return hit;
     UIView *grid = PACCFindModuleGrid((UIView *)self);
     if (!grid) return hit;
     UIWindow *win = (UIWindow *)(id)self;
     for (UIView *m in grid.subviews) {
-        if (![NSStringFromClass(m.class) containsString:@"ContentModuleContainerView"] || m.hidden || m.alpha < 0.05) continue;
+        if (m.hidden || m.alpha < 0.05) continue;
+        if (!([NSStringFromClass(m.class) containsString:@"ContentModuleContainerView"] || m.tag == 182200)) continue;
         CGRect r = [m.layer convertRect:m.bounds toLayer:win.layer];
         if (!CGRectContainsPoint(r, point)) continue;
         CGPoint lp = [m.layer convertPoint:point fromLayer:win.layer];
         UIView *alt = [m hitTest:lp withEvent:event];
         static NSString *lastLog;
-        NSString *line = [NSString stringWithFormat:@"hit redirect %@ r%@ -> %@", NSStringFromClass(hit.class), NSStringFromCGRect(r), alt ? NSStringFromClass(alt.class) : @"nil"];
+        NSString *line = [NSString stringWithFormat:@"hit redirect %@ tag %ld r%@ -> %@", chain, (long)m.tag, NSStringFromCGRect(r), alt ? NSStringFromClass(alt.class) : @"nil"];
         if (![line isEqualToString:lastLog]) { lastLog = line; PACCSizeLog(line); }
         if (alt) return alt;
     }
+    static NSUInteger misses;
+    if (point.y < 220.0 && misses++ < 25) PACCSizeLog([NSString stringWithFormat:@"hit miss y%.0f x%.0f %@", point.y, point.x, chain]);
     return hit;
 }
 %end
@@ -130,7 +135,14 @@ static void PACCAttrSetGrabberHiddenIn(UIWindow *win, UIView *attr, BOOL hide) {
             BOOL top = CGRectGetMaxY(r) < 56.0 && CGRectGetMidX(r) > CGRectGetWidth(win.bounds) * 0.3 && CGRectGetMidX(r) < CGRectGetWidth(win.bounds) * 0.7 && CGRectGetWidth(r) < 90.0;
             if (top && seen.length < 400) [seen appendFormat:@"%@%@ ", cn, NSStringFromCGRect(CGRectIntegral(r))];
         }
-        if ([cn containsString:@"Grabber"] || [cn containsString:@"Chevron"] || [cn containsString:@"Handle"]) {
+        // log: the chevron is two plain UIView leaves of 22x12 at the top centre ({188,26} and {204,26})
+        BOOL chevLeaf = NO;
+        if (!x.subviews.count && [cn isEqualToString:@"UIView"]) {
+            CGRect cr = [x.layer convertRect:x.bounds toLayer:win.layer];
+            chevLeaf = fabs(CGRectGetWidth(cr) - 22.0) < 2.5 && fabs(CGRectGetHeight(cr) - 12.0) < 2.5 && CGRectGetMinY(cr) > 8.0 && CGRectGetMaxY(cr) < 50.0 &&
+                       fabs(CGRectGetMidX(cr) - CGRectGetMidX(win.bounds)) < 30.0;
+        }
+        if (chevLeaf || [cn containsString:@"Grabber"] || [cn containsString:@"Chevron"] || [cn containsString:@"Handle"]) {
             if (hide) { if (!x.hidden) { objc_setAssociatedObject(x, kPACCAttrHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.hidden = YES; } }
             else if ([objc_getAssociatedObject(x, kPACCAttrHiddenKey) boolValue]) { objc_setAssociatedObject(x, kPACCAttrHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.hidden = NO; }
         }
@@ -154,6 +166,7 @@ static const void *kPACCAttrPendKey = &kPACCAttrPendKey;
 static void PACCAttrUpdate(UIView *v) {
     if (!gEnabled || !kPACPortScaleOn || PACCLandscapeNow() || !v.window || !v.superview) return;
     UIWindow *w = v.window;
+    if (CGRectGetWidth(v.bounds) < 20.0) { PACCAttrSetGrabberHidden(v, NO); return; } // no pill right now: nothing to move, chevron stays
     UIView *plus = nil;
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
     NSUInteger n = 0;
@@ -172,7 +185,7 @@ static void PACCAttrUpdate(UIView *v) {
         static NSString *lastLog;
         NSString *line = [NSString stringWithFormat:@"attribution: plus %d win %@ targetY %.1f c0 %.1f scale %.2f dy %.1f old %.1f frame %@ ty %.1f", plus != nil, NSStringFromClass(w.class), targetY, c0.y, scale, dy, old, NSStringFromCGRect(v.frame), v.transform.ty];
         if (![line isEqualToString:lastLog]) { lastLog = line; PACCSizeLog(line); }
-        if (fabs(dy) < 120.0 && fabs(dy - old) > 0.5) {
+        if (dy < -60.0 && dy > -260.0 && fabs(dy - old) > 0.5) { // other values are the open/close slide animation of the header
             objc_setAssociatedObject(v, kPACCAttrDYKey, @(dy), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             v.transform = CGAffineTransformIdentity; // the setTransform hook adds dy
         }
