@@ -7032,6 +7032,8 @@ void PACCLandEndPass(UIView *cv) {
         memset(occ, 0, sizeof(occ));
         NSMutableDictionary<NSString *, NSArray *> *result = [NSMutableDictionary dictionary];
         NSMutableArray<NSMutableDictionary *> *flow = [NSMutableArray array];
+        NSMutableArray<NSDictionary *> *crossList = [NSMutableArray array];
+        NSMutableArray<NSDictionary *> *anchList = [NSMutableArray array];
 
         for (NSDictionary *o in others) {
             NSString *k = o[@"k"];
@@ -7071,6 +7073,7 @@ void PACCLandEndPass(UIView *cv) {
             // 0.8.160: landscape follows the portrait layout the user made. Page 0 of the 4x8 portrait grid is split into two 4x4 halves:
             // portrait rows 1-2 -> left top, 3-4 -> left bottom, 5-6 -> right top, 7-8 -> right bottom. A module that crosses the
             // boundary between row 4 and 5 cannot be split, so it adjusts itself (flow, shrinking if needed).
+            BOOL crossing = NO;
             if (gEditModeEnabled) {
                 NSArray<NSNumber *> *po = nil;
                 NSUInteger cw0 = 0, ch0 = 0;
@@ -7099,14 +7102,52 @@ void PACCLandEndPass(UIView *cv) {
                     } else {
                         // crosses the middle: let it flow, ordered like it is in portrait
                         ax = -1; x = half + pc; y = hr; if (pw >= 1 && ph >= 1) { w = MIN(pw, (NSUInteger)4); h = MIN(ph, rows); }
+                        crossing = YES;
+                        if (y + h > rows) y = rows - h;
                     }
                 }
             }
-            if (ax >= 0 && PACLFits(occ, cols, rows, (NSUInteger)ax, (NSUInteger)ay, w, h)) {
-                PACLMark(occ, cols, rows, (NSUInteger)ax, (NSUInteger)ay, w, h);
-                result[k] = @[@(ax), @(ay), @(w), @(h)];
+            if (crossing) {
+                [crossList addObject:[@{@"k": k, @"x": @(x), @"y": @(y), @"w": @(w), @"h": @(h)} mutableCopy]];
+            } else if (ax >= 0) {
+                [anchList addObject:@{@"k": k, @"x": @(ax), @"y": @(ay), @"w": @(w), @"h": @(h)}];
             } else {
                 [flow addObject:[@{@"k": k, @"x": @(x), @"y": @(y), @"w": @(w), @"h": @(h)} mutableCopy]];
+            }
+        }
+        // 0.8.160: modules that cannot be split between the two halves (sliders crossing portrait rows 4/5) keep their full size and
+        // move to the half where they fit; they are placed first, then the other modules fill the places that are left.
+        // biggest first (Now Playing 4x2, clones) so they get a whole half before the thin sliders
+        [crossList sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+            NSUInteger aa = [a[@"w"] unsignedIntegerValue] * [a[@"h"] unsignedIntegerValue];
+            NSUInteger ba = [b[@"w"] unsignedIntegerValue] * [b[@"h"] unsignedIntegerValue];
+            if (aa != ba) return aa > ba ? NSOrderedAscending : NSOrderedDescending;
+            NSUInteger ay = [a[@"y"] unsignedIntegerValue], by = [b[@"y"] unsignedIntegerValue];
+            return ay < by ? NSOrderedAscending : (ay > by ? NSOrderedDescending : NSOrderedSame);
+        }];
+        for (NSDictionary *it in crossList) {
+            NSUInteger w = [it[@"w"] unsignedIntegerValue], h = [it[@"h"] unsignedIntegerValue];
+            NSUInteger wx = [it[@"x"] unsignedIntegerValue], wy = [it[@"y"] unsignedIntegerValue];
+            BOOL placed = NO; NSUInteger px = 0, py = 0;
+            if (PACLFits(occ, cols, rows, wx, wy, w, h)) { px = wx; py = wy; placed = YES; }
+            NSUInteger firstHalf = wx >= 4 ? 4 : 0;
+            for (NSUInteger pass = 0; pass < 2 && !placed; pass++) {
+                NSUInteger hs = pass == 0 ? firstHalf : (firstHalf == 0 ? 4 : 0);
+                for (NSUInteger sy = 0; !placed && sy < rows; sy++)
+                    for (NSUInteger sx = hs; !placed && sx < hs + 4; sx++)
+                        if (PACLFits(occ, cols, rows, sx, sy, w, h)) { px = sx; py = sy; placed = YES; }
+            }
+            if (placed) { PACLMark(occ, cols, rows, px, py, w, h); result[it[@"k"]] = @[@(px), @(py), @(w), @(h)]; }
+            else [flow addObject:[it mutableCopy]];
+        }
+        for (NSDictionary *it in anchList) {
+            NSUInteger ax2 = [it[@"x"] unsignedIntegerValue], ay2 = [it[@"y"] unsignedIntegerValue];
+            NSUInteger w = [it[@"w"] unsignedIntegerValue], h = [it[@"h"] unsignedIntegerValue];
+            if (PACLFits(occ, cols, rows, ax2, ay2, w, h)) {
+                PACLMark(occ, cols, rows, ax2, ay2, w, h);
+                result[it[@"k"]] = @[@(ax2), @(ay2), @(w), @(h)];
+            } else {
+                [flow addObject:[it mutableCopy]];   // its place was taken: it moves to a free place near the same half
             }
         }
         [flow sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
@@ -7120,10 +7161,11 @@ void PACCLandEndPass(UIView *cv) {
             NSUInteger w = [it[@"w"] unsignedIntegerValue], h = [it[@"h"] unsignedIntegerValue];
             BOOL placed = NO;
             NSUInteger px = 0, py = 0;
+            NSUInteger ownHalf = [it[@"x"] unsignedIntegerValue] >= 4 ? 4 : 0;
             for (NSUInteger pass = 0; pass < 2 && !placed; pass++) {
-                NSUInteger startX = (pass == 0) ? 4 : 0;
+                NSUInteger hs = (pass == 0) ? ownHalf : (ownHalf == 0 ? 4 : 0);
                 for (NSUInteger sy = 0; !placed && sy < rows; sy++) {
-                    for (NSUInteger sx = startX; !placed && sx < cols; sx++) {
+                    for (NSUInteger sx = hs; !placed && sx < hs + 4; sx++) {
                         if (PACLFits(occ, cols, rows, sx, sy, w, h)) {
                             px = sx; py = sy; placed = YES;
                         }
