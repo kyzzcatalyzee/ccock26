@@ -139,6 +139,15 @@ static void PACCAttrSetGrabberHiddenIn(UIWindow *win, UIView *attr, BOOL hide) {
     if (hide && seen.length && ![seen isEqualToString:lastLog]) { lastLog = [seen copy]; PACCSizeLog([NSString stringWithFormat:@"attribution: top leaves %@", seen]); }
 }
 static void PACCAttrSetGrabberHidden(UIView *attr, BOOL hide) { PACCAttrSetGrabberHiddenIn(attr.window, attr, hide); }
+// the pill only exists visually while an app uses location / camera / mic: it must be in a window, non-empty and visible all the way up
+static BOOL PACCAttrReallyShown(UIView *v) {
+    if (!v.window) return NO;
+    if (CGRectGetWidth(v.bounds) < 20.0 || CGRectGetHeight(v.bounds) < 10.0) return NO;
+    for (UIView *x = v; x && x != v.window; x = x.superview) {
+        if (x.hidden || x.alpha < 0.05) return NO;
+    }
+    return YES;
+}
 static const void *kPACCAttrDYKey = &kPACCAttrDYKey;
 static const void *kPACCAttrPendKey = &kPACCAttrPendKey;
 // computes the offset ONCE per layout pass, outside of layoutSubviews (changing the transform inside it re-dirtied the layout forever -> watchdog hang)
@@ -153,21 +162,37 @@ static void PACCAttrUpdate(UIView *v) {
         if (x.tag == 181001) { plus = x; break; }
         [q addObjectsFromArray:x.subviews];
     }
-    if (plus) {
-        CGFloat targetY = [plus.layer convertPoint:CGPointMake(CGRectGetMidX(plus.bounds), CGRectGetMidY(plus.bounds)) toLayer:w.layer].y;
+    {
+        CGFloat targetY = plus ? [plus.layer convertPoint:CGPointMake(CGRectGetMidX(plus.bounds), CGRectGetMidY(plus.bounds)) toLayer:w.layer].y : 22.0;
         CGPoint c0 = [v.superview.layer convertPoint:v.center toLayer:w.layer];
         CGPoint c1 = [v.superview.layer convertPoint:CGPointMake(v.center.x, v.center.y + 1.0) toLayer:w.layer];
         CGFloat scale = fabs(c1.y - c0.y); if (scale < 0.1) scale = 1.0;
         CGFloat dy = (targetY - c0.y) / scale;
         CGFloat old = [objc_getAssociatedObject(v, kPACCAttrDYKey) doubleValue];
+        static NSString *lastLog;
+        NSString *line = [NSString stringWithFormat:@"attribution: plus %d win %@ targetY %.1f c0 %.1f scale %.2f dy %.1f old %.1f frame %@ ty %.1f", plus != nil, NSStringFromClass(w.class), targetY, c0.y, scale, dy, old, NSStringFromCGRect(v.frame), v.transform.ty];
+        if (![line isEqualToString:lastLog]) { lastLog = line; PACCSizeLog(line); }
         if (fabs(dy) < 120.0 && fabs(dy - old) > 0.5) {
             objc_setAssociatedObject(v, kPACCAttrDYKey, @(dy), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             v.transform = CGAffineTransformIdentity; // the setTransform hook adds dy
         }
     }
-    PACCAttrSetGrabberHidden(v, !v.hidden && v.alpha > 0.01);
+    PACCAttrSetGrabberHidden(v, PACCAttrReallyShown(v));
+}
+static void PACCAttrSchedule(UIView *v) {
+    if ([objc_getAssociatedObject(v, kPACCAttrPendKey) boolValue]) return;
+    objc_setAssociatedObject(v, kPACCAttrPendKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *wv = v;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *sv = wv;
+        if (!sv) return;
+        objc_setAssociatedObject(sv, kPACCAttrPendKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        @try { PACCAttrUpdate(sv); } @catch (__unused NSException *e) {}
+    });
 }
 %hook CCUISensorAttributionCompactControl
+- (void)setHidden:(BOOL)h { %orig; PACCAttrSchedule((UIView *)(id)self); }
+- (void)setAlpha:(CGFloat)a { %orig; PACCAttrSchedule((UIView *)(id)self); }
 - (void)setTransform:(CGAffineTransform)t {
     CGFloat dy = [objc_getAssociatedObject((id)self, kPACCAttrDYKey) doubleValue];
     if (gEnabled && dy != 0.0) t.ty += dy;
@@ -184,6 +209,10 @@ static void PACCAttrUpdate(UIView *v) {
         if (!sv) return;
         objc_setAssociatedObject(sv, kPACCAttrPendKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         @try { PACCAttrUpdate(sv); } @catch (__unused NSException *e) {}
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIView *s2 = wv;
+            if (s2) { @try { PACCAttrUpdate(s2); } @catch (__unused NSException *e) {} }
+        });
     });
 }
 - (void)didMoveToWindow {
