@@ -112,6 +112,75 @@ static UIView *PACCFindModuleGrid(UIView *root) {
 }
 %end
 
+// 0.8.160: the privacy / location attribution pill ("Weather >") sits on the row of the + and power buttons (like iOS 26) and, while it is shown,
+// the black grabber chevron at the top is hidden.
+static const void *kPACCAttrHiddenKey = &kPACCAttrHiddenKey;
+static void PACCAttrSetGrabberHiddenIn(UIWindow *win, UIView *attr, BOOL hide) {
+    if (!win) return;
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:win];
+    NSUInteger n = 0;
+    static NSString *lastLog;
+    NSMutableString *seen = [NSMutableString string];
+    while (q.count && n++ < 500) {
+        UIView *x = q.lastObject; [q removeLastObject];
+        if (x == attr) continue;
+        NSString *cn = NSStringFromClass(x.class);
+        if (!x.subviews.count && !x.hidden && hide) {
+            CGRect r = [x.layer convertRect:x.bounds toLayer:win.layer];
+            BOOL top = CGRectGetMaxY(r) < 56.0 && CGRectGetMidX(r) > CGRectGetWidth(win.bounds) * 0.3 && CGRectGetMidX(r) < CGRectGetWidth(win.bounds) * 0.7 && CGRectGetWidth(r) < 90.0;
+            if (top && seen.length < 400) [seen appendFormat:@"%@%@ ", cn, NSStringFromCGRect(CGRectIntegral(r))];
+        }
+        if ([cn containsString:@"Grabber"] || [cn containsString:@"Chevron"] || [cn containsString:@"Handle"]) {
+            if (hide) { if (!x.hidden) { objc_setAssociatedObject(x, kPACCAttrHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.hidden = YES; } }
+            else if ([objc_getAssociatedObject(x, kPACCAttrHiddenKey) boolValue]) { objc_setAssociatedObject(x, kPACCAttrHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.hidden = NO; }
+        }
+        [q addObjectsFromArray:x.subviews];
+    }
+    if (hide && seen.length && ![seen isEqualToString:lastLog]) { lastLog = [seen copy]; PACCSizeLog([NSString stringWithFormat:@"attribution: top leaves %@", seen]); }
+}
+static void PACCAttrSetGrabberHidden(UIView *attr, BOOL hide) { PACCAttrSetGrabberHiddenIn(attr.window, attr, hide); }
+%hook CCUISensorAttributionCompactControl
+- (void)layoutSubviews {
+    %orig;
+    UIView *v = (UIView *)(id)self;
+    if (!gEnabled || !kPACPortScaleOn || PACCLandscapeNow() || !v.window || !v.superview) return;
+    UIView *plus = nil;
+    {
+        NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:v.window];
+        NSUInteger n = 0;
+        while (q.count && n++ < 400) {
+            UIView *x = q.lastObject; [q removeLastObject];
+            if (x.tag == 181001) { plus = x; break; }
+            [q addObjectsFromArray:x.subviews];
+        }
+    }
+    if (plus) {
+        UIWindow *w = v.window;
+        CGFloat targetY = [plus.layer convertPoint:CGPointMake(CGRectGetMidX(plus.bounds), CGRectGetMidY(plus.bounds)) toLayer:w.layer].y;
+        CGPoint c0 = [v.superview.layer convertPoint:v.center toLayer:w.layer];
+        CGPoint c1 = [v.superview.layer convertPoint:CGPointMake(v.center.x, v.center.y + 1.0) toLayer:w.layer];
+        CGFloat scale = fabs(c1.y - c0.y); if (scale < 0.1) scale = 1.0;
+        CGFloat dy = (targetY - c0.y) / scale;
+        if (fabs(dy) < 120.0 && fabs(v.transform.ty - dy) > 0.5) v.transform = CGAffineTransformMakeTranslation(0, dy);
+    }
+    BOOL visible = !v.hidden && v.alpha > 0.01;
+    PACCAttrSetGrabberHidden(v, visible);
+}
+- (void)didMoveToWindow {
+    UIWindow *old = ((UIView *)(id)self).window;
+    %orig;
+    if (!((UIView *)(id)self).window && old) PACCAttrSetGrabberHiddenIn(old, nil, NO);
+}
+- (void)setHidden:(BOOL)h {
+    %orig;
+    if (gEnabled) PACCAttrSetGrabberHidden((UIView *)(id)self, !h && ((UIView *)(id)self).alpha > 0.01);
+}
+- (void)setAlpha:(CGFloat)a {
+    %orig;
+    if (gEnabled) PACCAttrSetGrabberHidden((UIView *)(id)self, !((UIView *)(id)self).hidden && a > 0.01);
+}
+%end
+
 %hook CCUIHeaderPocketView
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
     if (gEnabled && kPACPortScaleOn) return NO;
