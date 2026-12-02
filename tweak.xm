@@ -315,7 +315,7 @@ static void PACCRelayoutStatusBars(void);
     if (on) {
         for (UIView *r in me.subviews) {
             CGFloat rw = CGRectGetWidth(r.bounds);
-            if (rw < 20.0 || rw > w * 0.8) continue;
+            if (rw < 1.0 || rw > w * 0.8) continue;
             int side = r.center.x < w * 0.5 ? 1 : 0;
             CGFloat mn = 1e9, mx = -1e9;
             PACCStatusLeafExtent(r, win, &mn, &mx);
@@ -326,7 +326,7 @@ static void PACCRelayoutStatusBars(void);
     }
     for (UIView *r in me.subviews) {
         CGFloat rw = CGRectGetWidth(r.bounds);
-        if (rw < 20.0 || rw > w * 0.8) { if (!CGAffineTransformIsIdentity(r.transform)) r.transform = CGAffineTransformIdentity; continue; }
+        if (rw < 1.0 || rw > w * 0.8) { if (!CGAffineTransformIsIdentity(r.transform)) r.transform = CGAffineTransformIdentity; continue; }
         BOOL leftSide = r.center.x < w * 0.5;
         int side = leftSide ? 1 : 0;
         CGFloat dx = 0.0;
