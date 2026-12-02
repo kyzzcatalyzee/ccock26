@@ -53,6 +53,43 @@ static const CGFloat kPACCHomeButtonStatusRaise = 5.0; // extra raise of the CC 
 }
 %end
 
+// 0.8.160: touches on the first row of modules were swallowed by the status bar / its material. Find the module grid and give it the touch
+// when the hit view is status bar / material / header chrome (never a control: the + and power buttons keep working).
+static UIView *PACCFindModuleGrid(UIView *root) {
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:root];
+    NSUInteger n = 0;
+    while (q.count && n++ < 200) {
+        UIView *x = q.firstObject; [q removeObjectAtIndex:0];
+        if ([NSStringFromClass(x.class) isEqualToString:@"CCUIModuleCollectionView"]) return x;
+        [q addObjectsFromArray:x.subviews];
+    }
+    return nil;
+}
+%hook SBControlCenterWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = %orig;
+    if (!gEnabled || !kPACPortScaleOn || !hit || gCCAModuleExpanded) return hit;
+    BOOL chrome = NO, ctrl = NO, inGrid = NO;
+    NSMutableString *chain = [NSMutableString string];
+    for (UIView *v = hit; v; v = v.superview) {
+        NSString *cn = NSStringFromClass(v.class);
+        if ([v isKindOfClass:UIControl.class]) ctrl = YES;
+        if ([cn isEqualToString:@"CCUIModuleCollectionView"] || [cn containsString:@"ContentModuleContainerView"]) inGrid = YES;
+        if ([cn containsString:@"StatusBar"] || [cn containsString:@"Material"] || [cn containsString:@"Backdrop"] ||
+            [cn containsString:@"HeaderPocket"] || [cn containsString:@"VisualEffect"]) chrome = YES;
+        if (chain.length < 300) [chain appendFormat:@"%@<", cn];
+    }
+    if (!chrome || ctrl || inGrid) return hit;
+    UIView *grid = PACCFindModuleGrid((UIView *)self);
+    if (!grid) return hit;
+    UIView *alt = [grid hitTest:[grid convertPoint:point fromView:(UIView *)self] withEvent:event];
+    static NSString *lastLog;
+    NSString *line = [NSString stringWithFormat:@"hit redirect %@ -> %@", chain, alt ? NSStringFromClass(alt.class) : @"nil"];
+    if (![line isEqualToString:lastLog]) { lastLog = line; PACCSizeLog(line); }
+    return (alt && alt != grid) ? alt : hit;
+}
+%end
+
 // the Control Center status bar (inside SBControlCenterWindow) must not swallow touches meant for the first row of modules
 %hook UIStatusBar_Modern
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {

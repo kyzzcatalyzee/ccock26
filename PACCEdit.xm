@@ -1935,9 +1935,21 @@ static UIView *PACCFocusScope(UIView *root) {
     }
     return root.superview ?: root;
 }
+// live "is the module this view belongs to expanded" (the stock un-hides the carousel labels BEFORE our open event arrives)
+static BOOL PACCFocusViewExpandedLive(UIView *v) {
+    UIResponder *r = v;
+    for (int i = 0; r && i < 40; i++, r = r.nextResponder) {
+        if ([r isKindOfClass:UIViewController.class] && [NSStringFromClass(r.class) containsString:@"ContentModuleContainerViewController"]) {
+            SEL es = NSSelectorFromString(@"isExpanded");
+            return [r respondsToSelector:es] ? ((BOOL (*)(id, SEL))objc_msgSend)(r, es) : NO;
+        }
+    }
+    return NO;
+}
 static BOOL PACCFocusLabelInCompact(UIView *l) {
     UIView *root = gPACFocusCompactRoot;
     if (!gPACFocusCompact || gPACFocusExpanded || !root) return NO;
+    if (PACCFocusViewExpandedLive(root)) return NO;
     UIView *scope = root;
     return scope && [l isDescendantOfView:scope];
 }
@@ -2013,7 +2025,7 @@ static void PACCFocusApplyRB(UIView *rb) {
             if (!CGAffineTransformEqualToTransform(g.transform, gt)) g.transform = gt;
         }
     }
-    if (compact && !gPACFocusExpanded) {
+    if (compact && !gPACFocusExpanded && !PACCFocusViewExpandedLive(rb)) {
         UIView *scope = gPACFocusCompactRoot ?: rb.superview;
         PACCFocusHideLabels(scope, YES);
         PACCFocusHideOuter(gPACFocusCompactRoot ?: rb, rb, YES);
@@ -2057,6 +2069,21 @@ void PACCFocusExpandedChanged(UIViewController *vc, BOOL ex) {
     NSString *mid = PACMid(vc).lowercaseString;
     if (!([mid containsString:@"donotdisturb"] || [mid containsString:@"focus"])) return;
     gPACFocusExpanded = ex;
+    if (ex) {
+        // diagnostics: who receives a touch on the first row of the expanded Focus list
+        __weak UIViewController *wv = vc;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIViewController *v2 = wv;
+            UIWindow *w = v2.view.window;
+            if (!w) return;
+            for (NSNumber *yy in @[@95, @125, @150]) {
+                UIView *hit = [w hitTest:CGPointMake(CGRectGetMidX(w.bounds), yy.doubleValue) withEvent:nil];
+                NSMutableString *chain = [NSMutableString string];
+                for (UIView *h = hit; h && chain.length < 600; h = h.superview) [chain appendFormat:@"%@ < ", NSStringFromClass(h.class)];
+                PACCSizeLog([NSString stringWithFormat:@"hit y%@ win %@ -> %@", yy, NSStringFromClass(w.class), chain]);
+            }
+        });
+    }
     if (!ex) return;
     // give back everything the compact style hid anywhere in this module (carousel labels, glass of the rows)
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:vc.view];
