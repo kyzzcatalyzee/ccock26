@@ -490,8 +490,14 @@ static void PACSetOrigin(NSString *mid, NSArray<NSNumber *> *value) {
     if (!mid.length) return;
     PACEnsureStore();
     NSString *key = PACGridKey(mid);
+    NSArray<NSNumber *> *prev = gEditOrigins[key];
     if (value) gEditOrigins[key] = value;
     else       [gEditOrigins removeObjectForKey:key];
+    // 0.8.160: landscape cannot be edited, it is derived from portrait. Every portrait origin that really changes (also the modules that
+    // were only pushed aside by a move / resize) must drop the cached landscape origin, otherwise landscape keeps the old position.
+    if (!PACIsLandscape() && ((prev || value) && ![prev isEqualToArray:value ?: @[]])) {
+        [gEditOrigins removeObjectForKey:[@"L|" stringByAppendingString:mid]];
+    }
 }
 
 static void PACInvalidateOtherOrientationOriginForModule(NSString *mid) {
@@ -7061,6 +7067,25 @@ void PACCLandEndPass(UIView *cv) {
                 else if ([lk containsString:@"focus"]) { ax = 0; ay = 3; }
                 else if ([lk containsString:@"displaymodule"]) { ax = 2; ay = 2; }
                 else if ([lk containsString:@"controlcenter.audio"]) { ax = 3; ay = 2; }
+            }
+            // 0.8.160: landscape follows the portrait layout the user made (page 0 of the 4x8 portrait grid is split into two 4x4 halves:
+            // portrait rows 0-3 -> left half, rows 4-7 -> right half) instead of the stock iOS landscape arrangement
+            if (gEditModeEnabled && !forceAnchor) {
+                NSArray<NSNumber *> *po = gEditOrigins[[@"P|" stringByAppendingString:k]] ?: gEditOrigins[k];
+                if (po.count >= 2) {
+                    NSUInteger pc = po[0].unsignedIntegerValue, pa = po[1].unsignedIntegerValue;
+                    NSUInteger stride = gPACPortraitStride ? gPACPortraitStride : 8;
+                    if (pa / stride == 0) {
+                        NSUInteger pw = w, ph = h;
+                        NSArray<NSNumber *> *psz = gEditSizes[k];
+                        if (!isSlider && psz.count >= 2) { pw = MIN(psz[0].unsignedIntegerValue, (NSUInteger)4); ph = MIN(psz[1].unsignedIntegerValue, (NSUInteger)4); }
+                        NSUInteger pr = pa % stride;
+                        NSUInteger half = pr < 4 ? 0 : 4, hr = pr < 4 ? pr : pr - 4;
+                        if (pw >= 1 && ph >= 1 && hr + ph <= rows && pc + pw <= 4) {
+                            ax = (NSInteger)(half + pc); ay = (NSInteger)hr; w = pw; h = ph;
+                        }
+                    }
+                }
             }
             if (ax >= 0 && PACLFits(occ, cols, rows, (NSUInteger)ax, (NSUInteger)ay, w, h)) {
                 PACLMark(occ, cols, rows, (NSUInteger)ax, (NSUInteger)ay, w, h);
