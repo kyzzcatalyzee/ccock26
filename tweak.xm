@@ -56,14 +56,14 @@ static const CGFloat kPACCHomeButtonStatusRaise = 5.0; // extra raise of the CC 
 // the Control Center status bar (inside SBControlCenterWindow) must not swallow touches meant for the first row of modules
 %hook UIStatusBar_Modern
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-    if (gEnabled && kPACPortScaleOn && [NSStringFromClass(self.window.class) containsString:@"ControlCenter"]) return NO;
+    if (gEnabled && kPACPortScaleOn && [NSStringFromClass(((UIView *)(id)self).window.class) containsString:@"ControlCenter"]) return NO;
     return %orig;
 }
 %end
 
 %hook _UIStatusBar
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-    if (gEnabled && kPACPortScaleOn && [NSStringFromClass(self.window.class) containsString:@"ControlCenter"]) return NO;
+    if (gEnabled && kPACPortScaleOn && [NSStringFromClass(((UIView *)(id)self).window.class) containsString:@"ControlCenter"]) return NO;
     return %orig;
 }
 %end
