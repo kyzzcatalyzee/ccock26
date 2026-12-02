@@ -45,6 +45,18 @@ static const CGFloat kPACCHomeButtonStatusRaise = 5.0; // extra raise of the CC 
     }
     %orig(frame);
 }
+// 0.8.160: the raised status bar / its material overlapped the first row of modules and swallowed their touches
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (gEnabled && kPACPortScaleOn) return NO;
+    return %orig;
+}
+%end
+
+%hook CCUIHeaderPocketView
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (gEnabled && kPACPortScaleOn) return NO;
+    return %orig;
+}
 %end
 
 // Status bar items aligned to the grid: the left items start 6pt inside the left edge of the modules and the right items end 6pt

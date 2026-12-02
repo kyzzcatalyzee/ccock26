@@ -1909,6 +1909,7 @@ static const void *kPACFocusHiddenKey = &kPACFocusHiddenKey;
 static const void *kPACFocusDiscHiddenKey = &kPACFocusDiscHiddenKey;
 static __weak UIView *gPACFocusCompactRoot;
 static BOOL gPACFocusInSetT = NO;
+static BOOL gPACFocusExpanded = NO; // the Focus module is expanded (long press): the compact 1x1 style must not touch the expanded card
 static void PACCFocusHideLabels(UIView *start, BOOL hide) {
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:start];
     NSUInteger n = 0;
@@ -1936,8 +1937,8 @@ static UIView *PACCFocusScope(UIView *root) {
 }
 static BOOL PACCFocusLabelInCompact(UIView *l) {
     UIView *root = gPACFocusCompactRoot;
-    if (!gPACFocusCompact || !root) return NO;
-    UIView *scope = PACCFocusScope(root);
+    if (!gPACFocusCompact || gPACFocusExpanded || !root) return NO;
+    UIView *scope = root;
     return scope && [l isDescendantOfView:scope];
 }
 // hide (or restore) the OUTER module material / glass (everything in the module that is not the round button's branch)
@@ -2012,8 +2013,8 @@ static void PACCFocusApplyRB(UIView *rb) {
             if (!CGAffineTransformEqualToTransform(g.transform, gt)) g.transform = gt;
         }
     }
-    if (compact) {
-        UIView *scope = PACCFocusScope(gPACFocusCompactRoot ?: rb);
+    if (compact && !gPACFocusExpanded) {
+        UIView *scope = gPACFocusCompactRoot ?: rb.superview;
         PACCFocusHideLabels(scope, YES);
         PACCFocusHideOuter(gPACFocusCompactRoot ?: rb, rb, YES);
     }
@@ -2029,6 +2030,24 @@ static BOOL PACCDeviceIsUILocked(void) {
 static void PACCLIQRemoveGlassFrom(UIView *host) {
     UIView *g = [host viewWithTag:190001];
     if (g) { g.layer.filters = nil; [g removeFromSuperview]; }
+}
+
+static UIView *PACCFocusFindRB(UIView *root);
+// expansion (long press) of the compact Focus: give the stock card its glass / labels back, take the compact style again when it closes
+static void PACCFocusSyncExpanded(UIViewController *module) {
+    if (!gEnabled || !gPACFocusCompactRoot) return;
+    NSString *mid = PACMid(module).lowercaseString;
+    if (!([mid containsString:@"donotdisturb"] || [mid containsString:@"focus"])) return;
+    SEL es = NSSelectorFromString(@"isExpanded");
+    BOOL ex = [module respondsToSelector:es] ? ((BOOL (*)(id, SEL))objc_msgSend)(module, es) : NO;
+    if (ex == gPACFocusExpanded) return;
+    gPACFocusExpanded = ex;
+    UIView *root = gPACFocusCompactRoot;
+    UIView *rb = PACCFocusFindRB(root);
+    if (ex) {
+        PACCFocusHideOuter(root, rb, NO);
+        PACCFocusHideLabels(PACCFocusScope(root), NO);
+    }
 }
 
 %hook CCUILabeledRoundButton
@@ -2077,7 +2096,7 @@ static void PACCFocusStockStyle(UIView *root, NSString *mid) {
             objc_setAssociatedObject(crb, kPACFocusCompactKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             PACCFocusHideOuter(root, crb, NO);
         }
-        PACCFocusHideLabels(PACCFocusScope(root), NO);
+        PACCFocusHideLabels(root, NO);
     }
     if (CGRectGetWidth(root.bounds) < 120.0 || CGRectGetHeight(root.bounds) > 100.0) return;
     UIView *rb = nil;
@@ -7211,6 +7230,7 @@ static UIView *PACCFindStatusBarView(UIView *root) {
 
 - (void)viewDidLayoutSubviews {
     %orig;
+    PACCFocusSyncExpanded((UIViewController *)self);
     if (!PACEditAllowed()) {
         if (PACIsLandscape()) PACTearDownModule((UIViewController *)self);
         return;
