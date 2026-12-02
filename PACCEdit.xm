@@ -7068,22 +7068,37 @@ void PACCLandEndPass(UIView *cv) {
                 else if ([lk containsString:@"displaymodule"]) { ax = 2; ay = 2; }
                 else if ([lk containsString:@"controlcenter.audio"]) { ax = 3; ay = 2; }
             }
-            // 0.8.160: landscape follows the portrait layout the user made (page 0 of the 4x8 portrait grid is split into two 4x4 halves:
-            // portrait rows 0-3 -> left half, rows 4-7 -> right half) instead of the stock iOS landscape arrangement
-            if (gEditModeEnabled && !forceAnchor) {
-                NSArray<NSNumber *> *po = gEditOrigins[[@"P|" stringByAppendingString:k]] ?: gEditOrigins[k];
-                if (po.count >= 2) {
-                    NSUInteger pc = po[0].unsignedIntegerValue, pa = po[1].unsignedIntegerValue;
-                    NSUInteger stride = gPACPortraitStride ? gPACPortraitStride : 8;
-                    if (pa / stride == 0) {
-                        NSUInteger pw = w, ph = h;
+            // 0.8.160: landscape follows the portrait layout the user made. Page 0 of the 4x8 portrait grid is split into two 4x4 halves:
+            // portrait rows 1-2 -> left top, 3-4 -> left bottom, 5-6 -> right top, 7-8 -> right bottom. A module that crosses the
+            // boundary between row 4 and 5 cannot be split, so it adjusts itself (flow, shrinking if needed).
+            if (gEditModeEnabled) {
+                NSArray<NSNumber *> *po = nil;
+                NSUInteger cw0 = 0, ch0 = 0;
+                if (forceAnchor && PACConnHiddenFor(k)) {
+                    // the stock module is hidden: the clone is what the user placed in portrait
+                    NSUInteger bestA = NSUIntegerMax;
+                    for (NSDictionary *cd in gPACClones) {
+                        if (![cd[@"mid"] isEqualToString:k]) continue;
+                        NSUInteger ca = [cd[@"a"] unsignedIntegerValue];
+                        if (ca < bestA) { bestA = ca; po = @[cd[@"c"] ?: @0, cd[@"a"] ?: @0]; cw0 = [cd[@"w"] unsignedIntegerValue]; ch0 = [cd[@"h"] unsignedIntegerValue]; }
+                    }
+                }
+                if (!po) po = gEditOrigins[[@"P|" stringByAppendingString:k]] ?: gEditOrigins[k];
+                NSUInteger stride = gPACPortraitStride ? gPACPortraitStride : 8;
+                if (po.count >= 2 && po[1].unsignedIntegerValue / stride == 0) {
+                    NSUInteger pc = po[0].unsignedIntegerValue, pr = po[1].unsignedIntegerValue % stride;
+                    NSUInteger pw = w, ph = h;
+                    if (cw0 && ch0) { pw = MIN(cw0, (NSUInteger)4); ph = MIN(ch0, rows); }
+                    else if (!isSlider && !forceAnchor) {
                         NSArray<NSNumber *> *psz = gEditSizes[k];
-                        if (!isSlider && psz.count >= 2) { pw = MIN(psz[0].unsignedIntegerValue, (NSUInteger)4); ph = MIN(psz[1].unsignedIntegerValue, (NSUInteger)4); }
-                        NSUInteger pr = pa % stride;
-                        NSUInteger half = pr < 4 ? 0 : 4, hr = pr < 4 ? pr : pr - 4;
-                        if (pw >= 1 && ph >= 1 && hr + ph <= rows && pc + pw <= 4) {
-                            ax = (NSInteger)(half + pc); ay = (NSInteger)hr; w = pw; h = ph;
-                        }
+                        if (psz.count >= 2) { pw = MIN(psz[0].unsignedIntegerValue, (NSUInteger)4); ph = MIN(psz[1].unsignedIntegerValue, (NSUInteger)4); }
+                    }
+                    NSUInteger half = pr < 4 ? 0 : 4, hr = pr < 4 ? pr : pr - 4;
+                    if (pw >= 1 && ph >= 1 && pc + pw <= 4 && hr + ph <= rows) {
+                        ax = (NSInteger)(half + pc); ay = (NSInteger)hr; w = pw; h = ph;
+                    } else {
+                        // crosses the middle: let it flow, ordered like it is in portrait
+                        ax = -1; x = half + pc; y = hr; if (pw >= 1 && ph >= 1) { w = MIN(pw, (NSUInteger)4); h = MIN(ph, rows); }
                     }
                 }
             }
@@ -7114,6 +7129,17 @@ void PACCLandEndPass(UIView *cv) {
                         }
                     }
                 }
+            }
+            // nothing free for the full size: shrink (height first, then width) so modules never pile up on top of each other
+            for (NSUInteger shrink = 0; !placed && shrink < 3; shrink++) {
+                if (shrink == 0 && h > 1) h = 1;
+                else if (shrink == 1 && w > 1) w = 1;
+                else if (shrink == 2) { w = 1; h = 1; }
+                for (NSUInteger sy = 0; !placed && sy < rows; sy++)
+                    for (NSUInteger sx = 4; !placed && sx < cols + 4; sx++) {
+                        NSUInteger xx = sx % cols;
+                        if (PACLFits(occ, cols, rows, xx, sy, w, h)) { px = xx; py = sy; placed = YES; }
+                    }
             }
             if (placed) PACLMark(occ, cols, rows, px, py, w, h);
             result[it[@"k"]] = @[@(px), @(py), @(w), @(h)];
