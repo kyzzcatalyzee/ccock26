@@ -9,6 +9,7 @@ void PACCLandBeginPass(UIView *cv);
 void PACCLandEndPass(UIView *cv);
 void PACCFreeResizeApplyFrame(void);
 extern CFTimeInterval gPACCExpandQuietUntil;
+extern void PACCFocusExpandedChanged(UIViewController *vc, BOOL ex);
 
 BOOL gPagerScrubbing = NO;
 
@@ -48,6 +49,21 @@ static const CGFloat kPACCHomeButtonStatusRaise = 5.0; // extra raise of the CC 
 // 0.8.160: the raised status bar / its material overlapped the first row of modules and swallowed their touches
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
     if (gEnabled && kPACPortScaleOn) return NO;
+    return %orig;
+}
+%end
+
+// the Control Center status bar (inside SBControlCenterWindow) must not swallow touches meant for the first row of modules
+%hook UIStatusBar_Modern
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (gEnabled && kPACPortScaleOn && [NSStringFromClass(self.window.class) containsString:@"ControlCenter"]) return NO;
+    return %orig;
+}
+%end
+
+%hook _UIStatusBar
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (gEnabled && kPACPortScaleOn && [NSStringFromClass(self.window.class) containsString:@"ControlCenter"]) return NO;
     return %orig;
 }
 %end
@@ -1411,6 +1427,7 @@ static void PACCCenterExpanded(UIViewController *vc, int attempt) {
             sExpandedVC = vc0;
             PACCNoteExpandedModule(vc0, YES, nil);
             gCCAModuleExpanded = YES;
+            PACCFocusExpandedChanged(vc0, YES);
             PACCSizeLog(@"expanded module opened (container layout)");
             PACCTrackExpansion(vc0);
             PACCCenterExpanded(vc0, 0);
@@ -1420,6 +1437,7 @@ static void PACCCenterExpanded(UIViewController *vc, int attempt) {
             gPACCExpandQuietUntil = CACurrentMediaTime() + 1.5;
             UIViewController *ovc = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
             PACCNoteExpandedModule(vc0, NO, ovc);
+            PACCFocusExpandedChanged(vc0, NO);
             PACCSizeLog(@"expanded module closed (container layout)");
             gPACCExpandTop = -1.0;
             if (fabs(gPACCExpandShift) > 0.01) { gPACCExpandShift = 0.0; PACCApplyExpandShift(); }

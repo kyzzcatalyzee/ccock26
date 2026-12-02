@@ -2050,6 +2050,25 @@ static void PACCFocusSyncExpanded(UIViewController *module) {
     }
 }
 
+// called from tweak.xm when a module opens / closes (container layout): the compact style must not touch an expanded Focus card
+void PACCFocusExpandedChanged(UIViewController *vc, BOOL ex);
+void PACCFocusExpandedChanged(UIViewController *vc, BOOL ex) {
+    if (!gEnabled || !vc) return;
+    NSString *mid = PACMid(vc).lowercaseString;
+    if (!([mid containsString:@"donotdisturb"] || [mid containsString:@"focus"])) return;
+    gPACFocusExpanded = ex;
+    if (!ex) return;
+    // give back everything the compact style hid anywhere in this module (carousel labels, glass of the rows)
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:vc.view];
+    NSUInteger n = 0;
+    while (q.count && n++ < 600) {
+        UIView *x = q.lastObject; [q removeLastObject];
+        if ([objc_getAssociatedObject(x, kPACFocusHiddenKey) boolValue]) { objc_setAssociatedObject(x, kPACFocusHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.hidden = NO; }
+        if ([objc_getAssociatedObject(x, kPACFocusDiscHiddenKey) boolValue]) { objc_setAssociatedObject(x, kPACFocusDiscHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); x.hidden = NO; }
+        [q addObjectsFromArray:x.subviews];
+    }
+}
+
 %hook CCUILabeledRoundButton
 - (void)setTransform:(CGAffineTransform)t {
     if (gEnabled && !gPACFocusInSetT && [objc_getAssociatedObject(self, kPACFocusRBKey) boolValue]) t = PACCFocusDesiredTransform((UIView *)self);
