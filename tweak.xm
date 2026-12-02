@@ -69,24 +69,31 @@ static UIView *PACCFindModuleGrid(UIView *root) {
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = %orig;
     if (!gEnabled || !kPACPortScaleOn || !hit || gCCAModuleExpanded) return hit;
-    BOOL chrome = NO, ctrl = NO, inGrid = NO;
-    NSMutableString *chain = [NSMutableString string];
+    // log (0.8.160): y95/y125 landed on CCUIScrollView, y150 on the module: the first row is shifted up by the grid transform, so the stock hit
+    // test (model frames) misses it and the scroll view gets the touch. Look for the module by its ON-SCREEN rect instead.
+    BOOL ctrl = NO, inModule = NO, scroll = NO;
     for (UIView *v = hit; v; v = v.superview) {
         NSString *cn = NSStringFromClass(v.class);
         if ([v isKindOfClass:UIControl.class]) ctrl = YES;
-        if ([cn isEqualToString:@"CCUIModuleCollectionView"] || [cn containsString:@"ContentModuleContainerView"]) inGrid = YES;
-        if ([cn containsString:@"StatusBar"] || [cn containsString:@"Material"] || [cn containsString:@"Backdrop"] ||
-            [cn containsString:@"HeaderPocket"] || [cn containsString:@"VisualEffect"]) chrome = YES;
-        if (chain.length < 300) [chain appendFormat:@"%@<", cn];
+        if ([cn containsString:@"ContentModuleContainerView"]) inModule = YES;
+        if ([cn isEqualToString:@"CCUIScrollView"]) scroll = YES;
     }
-    if (!chrome || ctrl || inGrid) return hit;
+    if (ctrl || inModule || !scroll) return hit;
     UIView *grid = PACCFindModuleGrid((UIView *)self);
     if (!grid) return hit;
-    UIView *alt = [grid hitTest:[grid convertPoint:point fromView:(UIView *)self] withEvent:event];
-    static NSString *lastLog;
-    NSString *line = [NSString stringWithFormat:@"hit redirect %@ -> %@", chain, alt ? NSStringFromClass(alt.class) : @"nil"];
-    if (![line isEqualToString:lastLog]) { lastLog = line; PACCSizeLog(line); }
-    return (alt && alt != grid) ? alt : hit;
+    UIWindow *win = (UIWindow *)(id)self;
+    for (UIView *m in grid.subviews) {
+        if (![NSStringFromClass(m.class) containsString:@"ContentModuleContainerView"] || m.hidden || m.alpha < 0.05) continue;
+        CGRect r = [m.layer convertRect:m.bounds toLayer:win.layer];
+        if (!CGRectContainsPoint(r, point)) continue;
+        CGPoint lp = [m.layer convertPoint:point fromLayer:win.layer];
+        UIView *alt = [m hitTest:lp withEvent:event];
+        static NSString *lastLog;
+        NSString *line = [NSString stringWithFormat:@"hit redirect %@ r%@ -> %@", NSStringFromClass(hit.class), NSStringFromCGRect(r), alt ? NSStringFromClass(alt.class) : @"nil"];
+        if (![line isEqualToString:lastLog]) { lastLog = line; PACCSizeLog(line); }
+        if (alt) return alt;
+    }
+    return hit;
 }
 %end
 
