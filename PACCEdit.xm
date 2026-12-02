@@ -7115,6 +7115,17 @@ void PACCLandEndPass(UIView *cv) {
                 [flow addObject:[@{@"k": k, @"x": @(x), @"y": @(y), @"w": @(w), @"h": @(h)} mutableCopy]];
             }
         }
+        // modules that fit their portrait place go first and keep size and place
+        for (NSDictionary *it in anchList) {
+            NSUInteger ax2 = [it[@"x"] unsignedIntegerValue], ay2 = [it[@"y"] unsignedIntegerValue];
+            NSUInteger w = [it[@"w"] unsignedIntegerValue], h = [it[@"h"] unsignedIntegerValue];
+            if (PACLFits(occ, cols, rows, ax2, ay2, w, h)) {
+                PACLMark(occ, cols, rows, ax2, ay2, w, h);
+                result[it[@"k"]] = @[@(ax2), @(ay2), @(w), @(h)];
+            } else {
+                [flow addObject:[it mutableCopy]];   // its place was taken: it moves to a free place near the same half
+            }
+        }
         // 0.8.160: modules that cannot be split between the two halves (sliders crossing portrait rows 4/5) keep their full size and
         // move to the half where they fit; they are placed first, then the other modules fill the places that are left.
         // biggest first (Now Playing 4x2, clones) so they get a whole half before the thin sliders
@@ -7139,16 +7150,6 @@ void PACCLandEndPass(UIView *cv) {
             }
             if (placed) { PACLMark(occ, cols, rows, px, py, w, h); result[it[@"k"]] = @[@(px), @(py), @(w), @(h)]; }
             else [flow addObject:[it mutableCopy]];
-        }
-        for (NSDictionary *it in anchList) {
-            NSUInteger ax2 = [it[@"x"] unsignedIntegerValue], ay2 = [it[@"y"] unsignedIntegerValue];
-            NSUInteger w = [it[@"w"] unsignedIntegerValue], h = [it[@"h"] unsignedIntegerValue];
-            if (PACLFits(occ, cols, rows, ax2, ay2, w, h)) {
-                PACLMark(occ, cols, rows, ax2, ay2, w, h);
-                result[it[@"k"]] = @[@(ax2), @(ay2), @(w), @(h)];
-            } else {
-                [flow addObject:[it mutableCopy]];   // its place was taken: it moves to a free place near the same half
-            }
         }
         [flow sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
             NSUInteger ax = [a[@"x"] unsignedIntegerValue], bx = [b[@"x"] unsignedIntegerValue];
