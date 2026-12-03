@@ -3248,9 +3248,6 @@ static void PACCCloneMirrorStart(UIView *cv) {
         sPACMirror.link = [CADisplayLink displayLinkWithTarget:sPACMirror selector:@selector(tick:)];
         [sPACMirror.link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     }
-    static CFTimeInterval lastMirrorStart = 0.0;
-    CFTimeInterval nowS = CACurrentMediaTime();
-    lastMirrorStart = nowS; // mirror frame log disabled (was 90 long lines per frame-burst)
     sPACMirror.cv = cv;
     sPACMirror.link.paused = NO;
 }
