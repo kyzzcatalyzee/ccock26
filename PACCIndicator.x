@@ -242,7 +242,7 @@ static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
         }
         CAAnimationGroup *g = [CAAnimationGroup animation];
         g.animations = @[ky, kx];
-        g.duration = 0.85;
+        g.duration = 0.70;
         [v.layer addAnimation:g forKey:@"PAnimJelly"];
     }
 }
@@ -263,7 +263,7 @@ static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
         }
         CAAnimationGroup *g = [CAAnimationGroup animation];
         g.animations = @[ky, kx];
-        g.duration = 0.85;
+        g.duration = 0.70;
         [v.layer addAnimation:g forKey:@"PAnimJelly"];
     }
 }
@@ -969,9 +969,15 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCLogSlide(collection.view, @"scrub", fromSub, toSub);
 
     CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
-    if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.89; heldY = 1.10; }
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
+    PACCClearModuleBounce(collection.view);
+    if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) {
+        // a plain tap on the page icon (nothing was held/dragged): same animation as the swipe
+        PACCAddModuleTapSquash(collection.view, 0.10);
+    } else {
+        // icon held and dragged: the old spring on the whole view
+        PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
+    }
 
     CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
     fade.fromValue = @(fromAlpha);
