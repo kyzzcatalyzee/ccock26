@@ -229,21 +229,20 @@ static void PACCClearModuleBounce(UIView *cv) {
 }
 
 static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
-    CGFloat dy = fromY - 1.0, dx = fromX - 1.0;
+    // 0.8.160: no bounce. The stretch is held while the page slides in and only goes back to normal slowly once the next page has arrived.
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CAKeyframeAnimation *ky = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
-        ky.values = @[@(fromY), @(1.0 - dy * 0.35), @(1.0 + dy * 0.10), @1.0];
+        ky.values = @[@(fromY), @(fromY), @1.0];
         CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
-        kx.values = @[@(fromX), @(1.0 - dx * 0.35), @(1.0 + dx * 0.10), @1.0];
+        kx.values = @[@(fromX), @(fromX), @1.0];
         for (CAKeyframeAnimation *k in @[ky, kx]) {
-            k.keyTimes = @[@0.0, @0.38, @0.70, @1.0];
-            k.timingFunctions = @[[CAMediaTimingFunction functionWithControlPoints:0.2 :0.0 :0.3 :1.0],
-                                  [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut],
-                                  [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut]];
+            k.keyTimes = @[@0.0, @0.34, @1.0];
+            k.timingFunctions = @[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
+                                  [CAMediaTimingFunction functionWithControlPoints:0.4 :0.0 :0.2 :1.0]];
         }
         CAAnimationGroup *g = [CAAnimationGroup animation];
         g.animations = @[ky, kx];
-        g.duration = 0.65;
+        g.duration = 1.5;
         [v.layer addAnimation:g forKey:@"PAnimJelly"];
     }
 }
