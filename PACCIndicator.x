@@ -157,6 +157,23 @@ __attribute__((unused)) static void PACCAddSlideSquash(CALayer *layer, CGFloat a
     [layer addAnimation:g forKey:@"PAnimJelly"];
 }
 
+// 0.8.160: after a swipe the squash is HELD while the page slides in and only then comes back to normal, slowly
+static void PACCAddHeldSquash(CALayer *layer, CGFloat fromX, CGFloat fromY) {
+    CAKeyframeAnimation *ky = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
+    ky.values = @[@(fromY), @(fromY), @1.0];
+    CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
+    kx.values = @[@(fromX), @(fromX), @1.0];
+    for (CAKeyframeAnimation *k in @[ky, kx]) {
+        k.keyTimes = @[@0.0, @0.42, @1.0];
+        k.timingFunctions = @[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
+                              [CAMediaTimingFunction functionWithControlPoints:0.3 :0.0 :0.2 :1.0]];
+    }
+    CAAnimationGroup *g = [CAAnimationGroup animation];
+    g.animations = @[ky, kx];
+    g.duration = 1.5;
+    [layer addAnimation:g forKey:@"PAnimJelly"];
+}
+
 static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
     CASpringAnimation *spring = [CASpringAnimation animationWithKeyPath:@"sublayerTransform.translation.y"];
     spring.fromValue = @(from.m42);
@@ -425,14 +442,14 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         CGFloat normNow = MIN(1.0, fabs(vy) / 1400.0);
         sSwipeSpeedNorm += (normNow - sSwipeSpeedNorm) * MIN(1.0, dtS * 16.0);
         CGFloat rateS = 7.0 + 45.0 * sSwipeSpeedNorm;
-        CGFloat goalS = 0.15 * MIN(1.0, 0.25 + sSwipeSpeedNorm * 1.5);
+        CGFloat goalS = 0.24 * MIN(1.0, 0.6 + sSwipeSpeedNorm * 1.5);   // 0.8.160: stronger, also on a slow drag
         sSwipeStretch += (goalS - sSwipeStretch) * MIN(1.0, dtS * rateS);
         CGFloat stretch = sSwipeStretch;
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         CATransform3D sub = PACCDesiredTransform(cv.layer.sublayerTransform, cv, PACCLandShiftNow(), y);
         cv.layer.sublayerTransform = sub;
-        cv.layer.transform = CATransform3DMakeScale(1.0 - stretch * 0.4, 1.0 + stretch, 1.0);
+        cv.layer.transform = CATransform3DMakeScale(1.0 - stretch * 0.55, 1.0 + stretch, 1.0);
         [CATransaction commit];
         return;
     }
@@ -473,7 +490,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCLogSlide(cv, @"swipe", fromSub, toSub);
 
     (void)endStretch;
-    if (fabs(jellyY - 1.0) > 0.002) PACCAddJellyFrom(cv.layer, jellyX, jellyY, sSwipeSpeedNorm);
+    if (fabs(jellyY - 1.0) > 0.002) PACCAddHeldSquash(cv.layer, jellyX, jellyY);
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];
     [PACC.shared adjustStatusBarForOverlay:self.overlay];
@@ -850,9 +867,9 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCLogSlide(collection.view, @"scrub", fromSub, toSub);
 
     CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
-    if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.89; heldY = 1.10; }
+    if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.84; heldY = 1.16; }
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
+    PACCAddHeldSquash(collection.view.layer, heldX, heldY);
 
     CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
     fade.fromValue = @(fromAlpha);

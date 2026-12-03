@@ -2098,8 +2098,14 @@ static UIView *PACBigMakeRoutePicker(void) {
         e += [[NSDate date] timeIntervalSinceDate:_stamp] * _rate;
     }
     if (_duration > 0) e = MIN(e, _duration);
-    _elapsed.text = PACBigTime(e, NO);
-    _remaining.text = PACBigTime(_duration - e, YES);
+    if (_duration <= 0) {
+        // 0.8.160: nothing playing: dashes like iOS instead of 0:00
+        _elapsed.text = @"–:––";
+        _remaining.text = @"––:––";
+    } else {
+        _elapsed.text = PACBigTime(e, NO);
+        _remaining.text = PACBigTime(_duration - e, YES);
+    }
     if (!_seek.dragging && _duration > 0) _seek.value = e / _duration;
 }
 - (void)tick {

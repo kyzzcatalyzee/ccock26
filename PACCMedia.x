@@ -844,6 +844,11 @@ static void PACCPlace(UIView *v, CGRect f) {
     self.progressFill.frame = CGRectMake(0, 0, w * pct, h);
     [CATransaction commit];
     double elapsed = pct * self.durationSec;
+    if (self.durationSec <= 0.0) {
+        self.elapsedLabel.text = @"–:––";
+        self.remainingLabel.text = @"––:––";
+        return;
+    }
     self.elapsedLabel.text = PACCTimeString(elapsed, NO);
     self.remainingLabel.text = PACCTimeString(self.durationSec - elapsed, YES);
 }
