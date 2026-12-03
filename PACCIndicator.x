@@ -139,21 +139,20 @@ __attribute__((unused)) static void PACCAddJelly(CALayer *layer, CGFloat endStre
 }
 
 __attribute__((unused)) static void PACCAddSlideSquash(CALayer *layer, CGFloat amount) {
-    // 0.8.160: stronger squash (amount * 1.6), eases in a little slower, stays squashed for the slide and takes longer to come back.
-    amount *= 1.6;
+    // 0.8.160: eases in a little slower, stays squashed for the slide and comes back quickly.
     CAKeyframeAnimation *ky = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
     ky.values = @[@1.0, @(1.0 + amount), @(1.0 + amount), @1.0];
     CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
     kx.values = @[@1.0, @(1.0 - amount * 1.1), @(1.0 - amount * 1.1), @1.0];
     for (CAKeyframeAnimation *k in @[ky, kx]) {
-        k.keyTimes = @[@0.0, @0.26, @0.46, @1.0];
+        k.keyTimes = @[@0.0, @0.28, @0.42, @1.0];
         k.timingFunctions = @[[CAMediaTimingFunction functionWithControlPoints:0.35 :0.0 :0.55 :1.0],
                               [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
                               [CAMediaTimingFunction functionWithControlPoints:0.3 :0.0 :0.2 :1.0]];
     }
     CAAnimationGroup *g = [CAAnimationGroup animation];
     g.animations = @[ky, kx];
-    g.duration = 1.5;
+    g.duration = 0.85;
     [layer addAnimation:g forKey:@"PAnimJelly"];
 }
 
@@ -170,8 +169,60 @@ static void PACCAddHeldSquash(CALayer *layer, CGFloat fromX, CGFloat fromY) {
     }
     CAAnimationGroup *g = [CAAnimationGroup animation];
     g.animations = @[ky, kx];
-    g.duration = 1.5;
+    g.duration = 0.85;
     [layer addAnimation:g forKey:@"PAnimJelly"];
+}
+
+// 0.8.160: swipe squash like the reference video: every module is stretched on its OWN centre (taller, a little narrower), so the gaps
+// between modules close while dragging, and on release they bounce back (small overshoot) instead of scaling the whole grid.
+static NSArray<UIView *> *PACCSwipeModuleViews(UIView *cv) {
+    NSMutableArray<UIView *> *a = [NSMutableArray array];
+    for (UIView *v in cv.subviews) {
+        if (v.hidden || CGRectGetHeight(v.bounds) < 8.0 || CGRectGetWidth(v.bounds) < 8.0) continue;
+        // the home-made connectivity module is ONE module made of several boxes and pills: stretch each of them on its own
+        if ([NSStringFromClass(v.class) hasSuffix:@"PACBigConn"]) {
+            BOOL any = NO;
+            for (UIView *c in v.subviews) {
+                if (!c.hidden && [NSStringFromClass(c.class) isEqualToString:@"PACBigCard"] &&
+                    CGRectGetHeight(c.bounds) >= 8.0 && CGRectGetWidth(c.bounds) >= 8.0) { [a addObject:c]; any = YES; }
+            }
+            if (any) continue;
+        }
+        [a addObject:v];
+    }
+    return a;
+}
+
+static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
+    CATransform3D t = (fabs(sx - 1.0) < 0.0005 && fabs(sy - 1.0) < 0.0005) ? CATransform3DIdentity : CATransform3DMakeScale(sx, sy, 1.0);
+    for (UIView *v in PACCSwipeModuleViews(cv)) v.layer.transform = t;
+}
+
+static void PACCClearModuleBounce(UIView *cv) {
+    for (UIView *v in cv.subviews) {
+        [v.layer removeAnimationForKey:@"PAnimJelly"];
+        if ([NSStringFromClass(v.class) hasSuffix:@"PACBigConn"]) for (UIView *c in v.subviews) [c.layer removeAnimationForKey:@"PAnimJelly"];
+    }
+}
+
+static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
+    CGFloat dy = fromY - 1.0, dx = fromX - 1.0;
+    for (UIView *v in PACCSwipeModuleViews(cv)) {
+        CAKeyframeAnimation *ky = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
+        ky.values = @[@(fromY), @(1.0 - dy * 0.35), @(1.0 + dy * 0.10), @1.0];
+        CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
+        kx.values = @[@(fromX), @(1.0 - dx * 0.35), @(1.0 + dx * 0.10), @1.0];
+        for (CAKeyframeAnimation *k in @[ky, kx]) {
+            k.keyTimes = @[@0.0, @0.38, @0.70, @1.0];
+            k.timingFunctions = @[[CAMediaTimingFunction functionWithControlPoints:0.2 :0.0 :0.3 :1.0],
+                                  [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut],
+                                  [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut]];
+        }
+        CAAnimationGroup *g = [CAAnimationGroup animation];
+        g.animations = @[ky, kx];
+        g.duration = 0.65;
+        [v.layer addAnimation:g forKey:@"PAnimJelly"];
+    }
 }
 
 static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
@@ -416,6 +467,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         gPACCRevealAll = YES;
         [cv.layer removeAnimationForKey:@"PAnimPageSlide"];
         [cv.layer removeAnimationForKey:@"PAnimJelly"];
+        PACCClearModuleBounce(cv);
         [PACC.shared syncModuleVisibilityForOverlay:self.overlay animated:NO];
     }
     if (!self.dragging) return;
@@ -442,14 +494,15 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         CGFloat normNow = MIN(1.0, fabs(vy) / 1400.0);
         sSwipeSpeedNorm += (normNow - sSwipeSpeedNorm) * MIN(1.0, dtS * 16.0);
         CGFloat rateS = 7.0 + 45.0 * sSwipeSpeedNorm;
-        CGFloat goalS = 0.24 * MIN(1.0, 0.6 + sSwipeSpeedNorm * 1.5);   // 0.8.160: stronger, also on a slow drag
+        CGFloat goalS = 0.15 * MIN(1.0, 0.25 + sSwipeSpeedNorm * 1.5);
         sSwipeStretch += (goalS - sSwipeStretch) * MIN(1.0, dtS * rateS);
         CGFloat stretch = sSwipeStretch;
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         CATransform3D sub = PACCDesiredTransform(cv.layer.sublayerTransform, cv, PACCLandShiftNow(), y);
         cv.layer.sublayerTransform = sub;
-        cv.layer.transform = CATransform3DMakeScale(1.0 - stretch * 0.55, 1.0 + stretch, 1.0);
+        cv.layer.transform = CATransform3DIdentity;
+        PACCSetModuleStretch(cv, 1.0 - stretch * 0.4, 1.0 + stretch);
         [CATransaction commit];
         return;
     }
@@ -479,18 +532,19 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     self.currentPage = (NSUInteger)target;
     gCurrentPage = target;
 
-    CGFloat jellyX = cv.layer.transform.m11, jellyY = cv.layer.transform.m22;
+    CGFloat jellyX = 1.0 - sSwipeStretch * 0.4, jellyY = 1.0 + sSwipeStretch;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     cv.layer.sublayerTransform = toSub;
     cv.layer.transform = CATransform3DIdentity;
+    PACCSetModuleStretch(cv, 1.0, 1.0);
     [CATransaction commit];
 
     PACCAddSmoothSlide(cv.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(cv, @"swipe", fromSub, toSub);
 
     (void)endStretch;
-    if (fabs(jellyY - 1.0) > 0.002) PACCAddHeldSquash(cv.layer, jellyX, jellyY);
+    if (fabs(jellyY - 1.0) > 0.002) PACCAddModuleBounce(cv, jellyX, jellyY);
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];
     [PACC.shared adjustStatusBarForOverlay:self.overlay];
@@ -867,7 +921,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCLogSlide(collection.view, @"scrub", fromSub, toSub);
 
     CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
-    if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.84; heldY = 1.16; }
+    if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.89; heldY = 1.10; }
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
     PACCAddHeldSquash(collection.view.layer, heldX, heldY);
 
