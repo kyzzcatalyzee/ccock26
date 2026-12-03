@@ -242,7 +242,28 @@ static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
         }
         CAAnimationGroup *g = [CAAnimationGroup animation];
         g.animations = @[ky, kx];
-        g.duration = 1.5;
+        g.duration = 0.85;
+        [v.layer addAnimation:g forKey:@"PAnimJelly"];
+    }
+}
+
+// tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
+static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
+    CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4 / 0.15 * 0.15 * 1.5;
+    for (UIView *v in PACCSwipeModuleViews(cv)) {
+        CAKeyframeAnimation *ky = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
+        ky.values = @[@1.0, @(sy), @(sy), @1.0];
+        CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
+        kx.values = @[@1.0, @(sx), @(sx), @1.0];
+        for (CAKeyframeAnimation *k in @[ky, kx]) {
+            k.keyTimes = @[@0.0, @0.26, @0.40, @1.0];
+            k.timingFunctions = @[[CAMediaTimingFunction functionWithControlPoints:0.35 :0.0 :0.55 :1.0],
+                                  [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
+                                  [CAMediaTimingFunction functionWithControlPoints:0.4 :0.0 :0.2 :1.0]];
+        }
+        CAAnimationGroup *g = [CAAnimationGroup animation];
+        g.animations = @[ky, kx];
+        g.duration = 0.85;
         [v.layer addAnimation:g forKey:@"PAnimJelly"];
     }
 }
@@ -950,7 +971,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
     if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) { heldX = 0.89; heldY = 1.10; }
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCAddHeldSquash(collection.view.layer, heldX, heldY);
+    PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
 
     CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
     fade.fromValue = @(fromAlpha);
@@ -1118,7 +1139,8 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                                                 PACCLandShiftNow(), -(CGFloat)page * span);
 
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCAddSlideSquash(collection.view.layer, 0.10);
+    PACCClearModuleBounce(collection.view);
+    PACCAddModuleTapSquash(collection.view, 0.10);
     gPageAnimating = YES;
     [UIView animateWithDuration:0.8 delay:0.0 usingSpringWithDamping:1.0 initialSpringVelocity:0.0
                         options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
@@ -1163,7 +1185,8 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCAddBounceSlide(collection.view.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(collection.view, @"page", fromSub, toSub);
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
-    PACCAddSlideSquash(collection.view.layer, 0.10);
+    PACCClearModuleBounce(collection.view);
+    PACCAddModuleTapSquash(collection.view, 0.10);
 
     CCAMediaPlayerView *player = (CCAMediaPlayerView *)[collection.view viewWithTag:kMediaPlayerTag];
     if (player) {
