@@ -41,6 +41,8 @@ void PACCSizeLog(NSString *line) {
     static int fd = -1;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        // 0.8.160: keep the log of the previous run (a watchdog respring used to wipe the very log that shows what was happening)
+        rename("/var/mobile/Library/Preferences/ccock26-size.log", "/var/mobile/Library/Preferences/ccock26-size.prev.log");
         fd = open("/var/mobile/Library/Preferences/ccock26-size.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     });
     if (fd < 0) return;
