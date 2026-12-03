@@ -3156,6 +3156,9 @@ static const void *kPACSincePosKey = &kPACSincePosKey;
     UIView *cv = self.cv;
     if (!cv || !cv.window || !gPACClones.count) { l.paused = YES; return; }
     if (PACIsLandscape()) return;
+    // 0.8.160: with transform copy off and no log budget this tick used to rebuild arrays every frame
+    // (and write a long log line per frame during close) for nothing: pause it.
+    if (!kPACMirrorTransformCopy && sPACMirrorLogBudget <= 0) { l.paused = YES; return; }
     NSMutableArray<UIView *> *refs = [NSMutableArray array];
     for (UIView *v in cv.subviews) {
         if (v.tag == kPACCloneTag || v.hidden) continue;
@@ -3247,8 +3250,7 @@ static void PACCCloneMirrorStart(UIView *cv) {
     }
     static CFTimeInterval lastMirrorStart = 0.0;
     CFTimeInterval nowS = CACurrentMediaTime();
-    if (nowS - lastMirrorStart > 2.0) sPACMirrorLogBudget = 90;
-    lastMirrorStart = nowS;
+    lastMirrorStart = nowS; // mirror frame log disabled (was 90 long lines per frame-burst)
     sPACMirror.cv = cv;
     sPACMirror.link.paused = NO;
 }
@@ -3343,6 +3345,15 @@ void PACCSyncClones(UIViewController *ov, BOOL animated) {
     PACCCrumb("PACCSyncClones");
     static BOOL busy = NO;
     if (busy || !ov || !ov.view) return;
+    {   // 0.8.160: while Control Center is closing, layout storms re-ran the whole clone sync per module (slow-motion close)
+        extern BOOL PACCClosingNowExt(void);
+        static CFTimeInterval lastCloseSync = 0.0;
+        if (PACCClosingNowExt()) {
+            CFTimeInterval nt = CACurrentMediaTime();
+            if (nt - lastCloseSync < 0.12) return;
+            lastCloseSync = nt;
+        }
+    }
     PACEnsureClones();
     UIView *cv = ModuleCollection(ov).view;
     if (!cv) return;
@@ -4061,6 +4072,13 @@ extern "C" NSUInteger PACCUserPageCount(void) {
 extern "C" NSInteger PACCModulePageForIdentifier(NSString *mid) {
     if (!mid.length) return 0;
     PACRefreshGridConstants();
+    if (PACIsLandscape()) {
+        // 0.8.160: in landscape there is no landscape origin to read (PACGetOrigin looks for "L|<mid>"), so every module counted as page 0
+        // and the modules of the new pages were hidden. The page is the one the user chose in portrait.
+        NSArray<NSNumber *> *po = gEditOrigins[[@"P|" stringByAppendingString:mid]] ?: gEditOrigins[mid];
+        if (po.count < 2) return 0;
+        return (NSInteger)(po[1].unsignedIntegerValue / PACPageDivisor());
+    }
     NSArray<NSNumber *> *o = PACGetOrigin(mid);
     if (o.count < 2) return 0;
     return (NSInteger)(o[1].unsignedIntegerValue / kPACStride);

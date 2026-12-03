@@ -705,6 +705,7 @@ static void PACCDumpOverlayMethods(void) {
 static NSInteger gPACCLastStable = 0;
 static BOOL gPACCClosingNow = NO;
 static BOOL PACCIsClosingNow(void) { return gPACCClosingNow; }
+BOOL PACCClosingNowExt(void) { return gPACCClosingNow; }
 
 #define kPACCLandExtra 420.0
 #define kPACCLandExtraLandscape 140.0 // landscape screen is only ~375pt tall, so a smaller extra drop is enough
