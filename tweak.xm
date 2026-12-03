@@ -292,6 +292,7 @@ static BOOL PACCGridEdges(UIWindow *win, CGFloat *left, CGFloat *right) {
 static BOOL PACCIsClosingNow(void);
 static CGFloat gPACCStatusLand = 0.0; // 0 = bar still sliding in from below, 1 = landed on top of the real status bar
 static void PACCRelayoutStatusBars(void);
+static BOOL gPACCStatusSettling = NO;
 %hook _UIStatusBarForegroundView
 - (void)layoutSubviews {
     %orig;
@@ -385,17 +386,22 @@ static void PACCRelayoutStatusBars(void);
         CGAffineTransform t = CGAffineTransformMakeTranslation(dx, 0);
         if (!CGAffineTransformEqualToTransform(r.transform, t)) r.transform = t;
     }
-    // stock items slide/fade in after Wi-Fi etc. change: measure again once they have settled (async, never inside layout)
+    // stock items slide/fade in after Wi-Fi etc. change: measure once more when they have settled. ONE pending pass at a time and no
+    // scheduling from inside that pass (the first version shared one signature between several bars: they kept changing it for each other,
+    // every layout queued two more relayouts and SpringBoard never came back = watchdog hang)
     {
+        static BOOL pending = NO;
         static NSString *lastSig;
-        NSString *sig = [NSString stringWithFormat:@"%.1f/%.1f/%.1f/%.1f", sideMin[0], sideMax[0], sideMin[1], sideMax[1]];
-        if (![sig isEqualToString:lastSig]) {
+        NSString *sig = [NSString stringWithFormat:@"%.0f/%.0f/%.0f/%.0f", sideMin[0], sideMax[0], sideMin[1], sideMax[1]];
+        if (!gPACCStatusSettling && !pending && !closing && ![sig isEqualToString:lastSig]) {
             lastSig = sig;
-            for (NSNumber *d in @[@0.25, @0.7]) {
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    PACCRelayoutStatusBars();
-                });
-            }
+            pending = YES;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                pending = NO;
+                gPACCStatusSettling = YES;
+                PACCRelayoutStatusBars();
+                gPACCStatusSettling = NO;
+            });
         }
     }
     if (dump.length && ![dump isEqualToString:lastDump]) { lastDump = [dump copy]; PACCSizeLog([@"statusbar fg: " stringByAppendingString:dump]); }
