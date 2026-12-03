@@ -345,21 +345,20 @@ static void PACCRelayoutStatusBars(void);
             dx0 = MAX(-120.0, MIN(120.0, dx0));
             if (closing && !leftSide) dx0 *= (1.0 - gPACCStatusLand);
             // items of this side ordered by x
-            NSMutableArray<NSNumber *> *order = [NSMutableArray array];
+            // plain insertion sort (a block cannot capture the C arrays)
+            NSUInteger ord[24]; NSUInteger oc = 0;
             for (NSUInteger i = 0; i < ns; i++) {
                 if (!eOk[i]) continue;
                 if (((subs[i].center.x < w * 0.5) ? 1 : 0) != side) continue;
-                [order addObject:@(i)];
+                NSUInteger j = oc++;
+                while (j > 0 && eMin[ord[j - 1]] > eMin[i]) { ord[j] = ord[j - 1]; j--; }
+                ord[j] = i;
             }
-            [order sortUsingComparator:^NSComparisonResult(NSNumber *x, NSNumber *y) {
-                CGFloat a1 = eMin[x.unsignedIntegerValue], b1 = eMin[y.unsignedIntegerValue];
-                return a1 < b1 ? NSOrderedAscending : (a1 > b1 ? NSOrderedDescending : NSOrderedSame);
-            }];
             const CGFloat kGap = 2.0;
             if (leftSide) {
                 CGFloat edge = -1e9;
-                for (NSNumber *n in order) {
-                    NSUInteger i = n.unsignedIntegerValue;
+                for (NSUInteger oi = 0; oi < oc; oi++) {
+                    NSUInteger i = ord[oi];
                     CGFloat d = dx0;
                     if (eMin[i] + d < edge + kGap) d = edge + kGap - eMin[i];
                     itemDx[i] = d;
@@ -367,15 +366,15 @@ static void PACCRelayoutStatusBars(void);
                 }
             } else {
                 CGFloat edge = 1e9;
-                for (NSNumber *n in [order reverseObjectEnumerator]) {
-                    NSUInteger i = n.unsignedIntegerValue;
+                for (NSUInteger oi = oc; oi > 0; oi--) {
+                    NSUInteger i = ord[oi - 1];
                     CGFloat d = dx0;
                     if (eMax[i] + d > edge - kGap) d = edge - kGap - eMax[i];
                     itemDx[i] = d;
                     edge = MIN(edge, eMin[i] + d);
                 }
             }
-            [dump appendFormat:@"side%d content %.1f..%.1f grid %.1f..%.1f dx %.1f items %lu | ", side, sideMin[side], sideMax[side], haveGrid ? gl : -1, haveGrid ? gr : -1, dx0, (unsigned long)order.count];
+            [dump appendFormat:@"side%d content %.1f..%.1f grid %.1f..%.1f dx %.1f items %lu | ", side, sideMin[side], sideMax[side], haveGrid ? gl : -1, haveGrid ? gr : -1, dx0, (unsigned long)oc];
         }
     }
     for (NSUInteger i = 0; i < subs.count; i++) {
