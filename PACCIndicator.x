@@ -198,6 +198,29 @@ static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
     for (UIView *v in PACCSwipeModuleViews(cv)) v.layer.transform = t;
 }
 
+// Live stretch while dragging is driven by a few short animations instead of a model transform on every touch event: glass (filter)
+// cards did not follow a model transform (text stretched, the box did not) and ~30 layers per touch event made the drag lag.
+static CGFloat sSwipeAppliedStretch = 0.0;
+static void PACCAnimateModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
+    for (UIView *v in PACCSwipeModuleViews(cv)) {
+        CALayer *pres = (CALayer *)v.layer.presentationLayer;
+        CGFloat cx = pres ? pres.transform.m11 : 1.0, cy = pres ? pres.transform.m22 : 1.0;
+        if (cx < 0.5 || cx > 1.5) cx = 1.0;
+        if (cy < 0.5 || cy > 1.5) cy = 1.0;
+        CABasicAnimation *ay = [CABasicAnimation animationWithKeyPath:@"transform.scale.y"];
+        ay.fromValue = @(cy); ay.toValue = @(sy);
+        CABasicAnimation *ax = [CABasicAnimation animationWithKeyPath:@"transform.scale.x"];
+        ax.fromValue = @(cx); ax.toValue = @(sx);
+        CAAnimationGroup *g = [CAAnimationGroup animation];
+        g.animations = @[ay, ax];
+        g.duration = 0.14;
+        g.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        g.fillMode = kCAFillModeForwards;
+        g.removedOnCompletion = NO;
+        [v.layer addAnimation:g forKey:@"PAnimJelly"];
+    }
+}
+
 static void PACCClearModuleBounce(UIView *cv) {
     for (UIView *v in cv.subviews) {
         [v.layer removeAnimationForKey:@"PAnimJelly"];
@@ -468,6 +491,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         [cv.layer removeAnimationForKey:@"PAnimPageSlide"];
         [cv.layer removeAnimationForKey:@"PAnimJelly"];
         PACCClearModuleBounce(cv);
+        sSwipeAppliedStretch = 0.0;
         [PACC.shared syncModuleVisibilityForOverlay:self.overlay animated:NO];
     }
     if (!self.dragging) return;
@@ -502,8 +526,11 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         CATransform3D sub = PACCDesiredTransform(cv.layer.sublayerTransform, cv, PACCLandShiftNow(), y);
         cv.layer.sublayerTransform = sub;
         cv.layer.transform = CATransform3DIdentity;
-        PACCSetModuleStretch(cv, 1.0 - stretch * 0.4, 1.0 + stretch);
         [CATransaction commit];
+        if (fabs(stretch - sSwipeAppliedStretch) > 0.02) {
+            sSwipeAppliedStretch = stretch;
+            PACCAnimateModuleStretch(cv, 1.0 - stretch * 0.4, 1.0 + stretch);
+        }
         return;
     }
 
@@ -532,7 +559,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     self.currentPage = (NSUInteger)target;
     gCurrentPage = target;
 
-    CGFloat jellyX = 1.0 - sSwipeStretch * 0.4, jellyY = 1.0 + sSwipeStretch;
+    CGFloat jellyX = 1.0 - sSwipeAppliedStretch * 0.4, jellyY = 1.0 + sSwipeAppliedStretch;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     cv.layer.sublayerTransform = toSub;
@@ -545,6 +572,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     (void)endStretch;
     if (fabs(jellyY - 1.0) > 0.002) PACCAddModuleBounce(cv, jellyX, jellyY);
+    sSwipeAppliedStretch = 0.0;
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];
     [PACC.shared adjustStatusBarForOverlay:self.overlay];
