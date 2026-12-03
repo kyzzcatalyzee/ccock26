@@ -637,6 +637,24 @@ static void PACBigOpenSettings(NSString *urlStr) {
     PACBigOpenURLNow(url);
 }
 
+// 0.8.160: is a big Connectivity card on screen right now (on the current page)? The status bar drops its carrier text then.
+static NSHashTable<UIView *> *sPACBigConnViews;
+void PACCRelayoutStatusBarsExt(void);
+BOOL PACCBigConnShowing(void) {
+    for (UIView *v in sPACBigConnViews.allObjects) {
+        if (!v.window || v.hidden) continue;
+        BOOL vis = YES;
+        for (UIView *p = v; p && vis; p = p.superview) if (p.hidden || p.alpha < 0.5) vis = NO;
+        if (vis) return YES;
+    }
+    return NO;
+}
+static void PACBigConnVisibilityPoke(void) {
+    static BOOL last = NO;
+    BOOL now = PACCBigConnShowing();
+    if (now != last) { last = now; PACCRelayoutStatusBarsExt(); }
+}
+
 static void PACBigPop(NSArray<UIView *> *views) {
     for (UIView *v in views) {
         if (!v.layer || [v.layer animationForKey:@"PACBigPopScale"]) continue;
@@ -964,6 +982,9 @@ static BOOL PACBigVPNActive(void) {
     [super didMoveToWindow];
     [_timer invalidate]; _timer = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self name:@"PACBigWiFiScanDone" object:nil];
+    if (!sPACBigConnViews) sPACBigConnViews = [NSHashTable weakObjectsHashTable];
+    if (self.window) [sPACBigConnViews addObject:self]; else [sPACBigConnViews removeObject:self];
+    dispatch_async(dispatch_get_main_queue(), ^{ PACBigConnVisibilityPoke(); });
     if (self.window) {
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(pacScanUpdated) name:@"PACBigWiFiScanDone" object:nil];
         PACBigWiFiStartScan();
@@ -1002,7 +1023,11 @@ static BOOL PACBigVPNActive(void) {
     NSMutableArray *res = [NSMutableArray array];
     if (wifi && card.isOn && !sPACBigWFScan && sPACBigWFScanning) {
         [res addObject:@{@"t": @"Searching for networks…", @"on": @NO, @"spin": @YES}];
-    } else if (list.count) [res addObjectsFromArray:list];
+    } else if (list.count) {
+        [res addObjectsFromArray:list];
+        // iOS 26: the list keeps a "Searching…" row with a spinner while a scan is still running
+        if (wifi && card.isOn && sPACBigWFScanning && res.count < maxRows) [res addObject:@{@"t": @"Searching…", @"on": @NO, @"spin": @YES}];
+    }
     else if (wifi && card.isOn) [res addObject:@{@"t": @"No networks found", @"on": @NO, @"info": @YES}];
     else [res addObject:PACBigMenuItem(name, card.isOn, ^{ [wc tapped]; })];
     [res addObject:PACBigMenuItem([name stringByAppendingString:@" Settings"], NO, ^{ PACBigOpenSettings(url); })];
@@ -1045,6 +1070,13 @@ static BOOL PACBigVPNActive(void) {
         UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(44, 0, mw - 44 - 14, rowH)];
         lb.text = it[@"t"];
         if ([it[@"spin"] boolValue] || [it[@"info"] boolValue]) lb.alpha = 0.6;
+        if ([it[@"spin"] boolValue]) {
+            CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            pulse.fromValue = @0.35; pulse.toValue = @0.85;
+            pulse.duration = 0.9; pulse.autoreverses = YES; pulse.repeatCount = HUGE_VALF;
+            pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+            [lb.layer addAnimation:pulse forKey:@"PACSearchPulse"];
+        }
         lb.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
         lb.textColor = PACBigDyn(UIColor.whiteColor, [UIColor colorWithWhite:0.08 alpha:1.0]);
         lb.userInteractionEnabled = NO;
@@ -1323,6 +1355,7 @@ static BOOL PACBigVPNActive(void) {
 }
 - (void)refresh {
     PACCCrumb("PACBigConn refresh");
+    PACBigConnVisibilityPoke();
     @try { [self refreshImpl]; } @catch (NSException *e) { NSLog(@"[CCock26] connectivity refresh: %@", e); }
 }
 - (void)refreshImpl {
