@@ -7002,6 +7002,72 @@ void PACCLandEndPass(UIView *cv) {
 }
 %end
 
+// 0.8.160: pack the modules of ONE landscape page (8x4). Items: k,x,y,w,h = preferred place. Returns YES and fills result with
+// k -> [x, y + yoff, w, h]. Never shrinks; modules that do not fit anywhere are put on the first free cell of that page.
+static void PACLPackPage(NSArray<NSDictionary *> *itemsIn, NSUInteger yoff, NSMutableDictionary<NSString *, NSArray *> *result) {
+    NSUInteger cols = 8, rows = 4;
+    NSMutableArray<NSDictionary *> *all = [itemsIn mutableCopy];
+    if (!all.count) return;
+    [all sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        NSUInteger aa = [a[@"w"] unsignedIntegerValue] * [a[@"h"] unsignedIntegerValue];
+        NSUInteger ba = [b[@"w"] unsignedIntegerValue] * [b[@"h"] unsignedIntegerValue];
+        if (aa != ba) return aa > ba ? NSOrderedAscending : NSOrderedDescending;
+        NSUInteger ay = [a[@"y"] unsignedIntegerValue], by = [b[@"y"] unsignedIntegerValue];
+        if (ay != by) return ay < by ? NSOrderedAscending : NSOrderedDescending;
+        NSUInteger ax = [a[@"x"] unsignedIntegerValue], bx = [b[@"x"] unsignedIntegerValue];
+        return ax < bx ? NSOrderedAscending : (ax > bx ? NSOrderedDescending : NSOrderedSame);
+    }];
+    if (all.count <= 24) {
+        PACLItem *items = (PACLItem *)calloc(all.count, sizeof(PACLItem));
+        BOOL sane = items != NULL;
+        for (NSUInteger i = 0; sane && i < all.count; i++) {
+            NSDictionary *d = all[i];
+            int w = (int)[d[@"w"] unsignedIntegerValue], h = (int)[d[@"h"] unsignedIntegerValue];
+            int px = (int)[d[@"x"] unsignedIntegerValue], py = (int)[d[@"y"] unsignedIntegerValue];
+            if (w < 1 || h < 1 || w > (int)cols || h > (int)rows) { sane = NO; break; }
+            PACLItem *it = &items[i];
+            it->w = w; it->h = h; it->nc = 0;
+            int cost[40];
+            for (int y = 0; y + h <= (int)rows; y++)
+                for (int x = 0; x + w <= (int)cols; x++) {
+                    if (it->nc >= 40) break;
+                    int c = abs(x - px) + abs(y - py);
+                    if ((x >= 4) != (px >= 4)) c += 6;
+                    if (x < 4 && x + w > 4) c += 4;
+                    int j = it->nc++;
+                    while (j > 0 && cost[j - 1] > c) { cost[j] = cost[j - 1]; it->cx[j] = it->cx[j - 1]; it->cy[j] = it->cy[j - 1]; j--; }
+                    cost[j] = c; it->cx[j] = x; it->cy[j] = y;
+                }
+        }
+        if (sane) {
+            BOOL occ[12][12];
+            memset(occ, 0, sizeof(occ));
+            int nodes = 0;
+            if (PACLDFS(items, (int)all.count, 0, occ, &nodes) == 1) {
+                for (NSUInteger i = 0; i < all.count; i++) {
+                    PACLItem *it = &items[i];
+                    result[all[i][@"k"]] = @[@(it->cx[it->sel]), @(it->cy[it->sel] + yoff), @(it->w), @(it->h)];
+                }
+                free(items);
+                return;
+            }
+        }
+        if (items) free(items);
+    }
+    // fallback: first free cell, full size, never leaves the page
+    BOOL occ2[12][12];
+    memset(occ2, 0, sizeof(occ2));
+    for (NSDictionary *d in all) {
+        NSUInteger w = MIN([d[@"w"] unsignedIntegerValue], cols), h = MIN([d[@"h"] unsignedIntegerValue], rows);
+        BOOL placed = NO; NSUInteger px = 0, py = 0;
+        for (NSUInteger sy = 0; !placed && sy + h <= rows; sy++)
+            for (NSUInteger sx = 0; !placed && sx + w <= cols; sx++)
+                if (PACLFits(occ2, cols, rows, sx, sy, w, h)) { px = sx; py = sy; placed = YES; }
+        if (placed) PACLMark(occ2, cols, rows, px, py, w, h);
+        result[d[@"k"]] = @[@(px), @(py + yoff), @(w), @(h)];
+    }
+}
+
 %hook CCUIModuleCollectionViewController
 
 - (CCUILayoutRect)layoutView:(id)layoutView layoutRectForSubview:(UIView *)subview {
@@ -7055,6 +7121,7 @@ void PACCLandEndPass(UIView *cv) {
         NSMutableArray<NSMutableDictionary *> *flow = [NSMutableArray array];
         NSMutableArray<NSDictionary *> *crossList = [NSMutableArray array];
         NSMutableArray<NSDictionary *> *anchList = [NSMutableArray array];
+        NSMutableDictionary<NSNumber *, NSMutableArray<NSDictionary *> *> *pageItems = [NSMutableDictionary dictionary];
 
         for (NSDictionary *o in others) {
             NSString *k = o[@"k"];
@@ -7095,6 +7162,7 @@ void PACCLandEndPass(UIView *cv) {
             // portrait rows 1-2 -> left top, 3-4 -> left bottom, 5-6 -> right top, 7-8 -> right bottom. A module that crosses the
             // boundary between row 4 and 5 cannot be split, so it adjusts itself (flow, shrinking if needed).
             BOOL crossing = NO;
+            NSInteger itemPage = 0;
             if (gEditModeEnabled) {
                 NSArray<NSNumber *> *po = nil;
                 NSUInteger cw0 = 0, ch0 = 0;
@@ -7126,8 +7194,26 @@ void PACCLandEndPass(UIView *cv) {
                         crossing = YES;
                         if (y + h > rows) y = rows - h;
                     }
+                } else if (po.count >= 2 && !forceAnchor) {
+                    // a real module the user put on a NEW page in portrait: it belongs on the same page in landscape, not on top of page 0
+                    NSUInteger pc = po[0].unsignedIntegerValue, pr = po[1].unsignedIntegerValue % stride;
+                    NSUInteger pw = w, ph = h;
+                    if (!isSlider) {
+                        NSArray<NSNumber *> *psz = gEditSizes[k];
+                        if (psz.count >= 2) { pw = MIN(psz[0].unsignedIntegerValue, (NSUInteger)4); ph = MIN(psz[1].unsignedIntegerValue, (NSUInteger)4); }
+                    }
+                    itemPage = (NSInteger)(po[1].unsignedIntegerValue / stride);
+                    NSUInteger half = pr < 4 ? 0 : 4, hr = pr < 4 ? pr : pr - 4;
+                    NSUInteger px0 = half + MIN(pc, (NSUInteger)3), py0 = MIN(hr, rows - 1);
+                    if (pw < 1) pw = 1;
+                    if (ph < 1) ph = 1;
+                    pw = MIN(pw, (NSUInteger)4); ph = MIN(ph, rows);
+                    NSMutableArray *pa = pageItems[@(itemPage)];
+                    if (!pa) { pa = [NSMutableArray array]; pageItems[@(itemPage)] = pa; }
+                    [pa addObject:@{@"k": k, @"x": @(px0), @"y": @(py0), @"w": @(pw), @"h": @(ph)}];
                 }
             }
+            if (itemPage >= 1) continue;
             if (crossing) {
                 [crossList addObject:[@{@"k": k, @"x": @(x), @"y": @(y), @"w": @(w), @"h": @(h)} mutableCopy]];
             } else if (ax >= 0) {
@@ -7263,6 +7349,15 @@ void PACCLandEndPass(UIView *cv) {
             result[it[@"k"]] = @[@(px), @(py), @(w), @(h)];
         }
 
+        // pages >= 1: same landscape layout per page, each page offset by the landscape page stride (in grid rows)
+        if (pageItems.count) {
+            CGFloat stepL = PACCGridCell() + PACCGridGap();
+            NSUInteger Ls = stepL > 1.0 ? (NSUInteger)llround(PageSpan() / stepL) : 5;
+            if (Ls < 4) Ls = 4;
+            for (NSNumber *pn in pageItems) {
+                PACLPackPage(pageItems[pn], (NSUInteger)pn.integerValue * Ls, result);
+            }
+        }
         NSArray *mine = result[myMid];
         if (mine.count >= 4) {
             CCUILayoutPoint p = { [mine[0] unsignedIntegerValue], [mine[1] unsignedIntegerValue] };
