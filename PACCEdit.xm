@@ -6909,6 +6909,27 @@ static BOOL PACLandscapeIsSlider(NSString *mid) {
     return [l containsString:@"control-center.displaymodule"] || [l containsString:@"controlcenter.audio"];
 }
 
+typedef struct { int w, h, nc; int cx[40], cy[40]; int sel; } PACLItem;
+static int PACLDFS(PACLItem *it, int n, int i, BOOL occ[12][12], int *nodes) {
+    if (i == n) return 1;
+    if ((*nodes)++ > 200000) return -1;
+    PACLItem *p = &it[i];
+    for (int c = 0; c < p->nc; c++) {
+        int x = p->cx[c], y = p->cy[c];
+        BOOL ok = YES;
+        for (int yy = y; ok && yy < y + p->h; yy++)
+            for (int xx = x; xx < x + p->w; xx++)
+                if (occ[yy][xx]) { ok = NO; break; }
+        if (!ok) continue;
+        for (int yy = y; yy < y + p->h; yy++) for (int xx = x; xx < x + p->w; xx++) occ[yy][xx] = YES;
+        p->sel = c;
+        int r = PACLDFS(it, n, i + 1, occ, nodes);
+        if (r != 0) return r;
+        for (int yy = y; yy < y + p->h; yy++) for (int xx = x; xx < x + p->w; xx++) occ[yy][xx] = NO;
+    }
+    return 0;
+}
+
 static BOOL PACLFits(BOOL occ[12][12], NSUInteger cols, NSUInteger rows, NSUInteger x, NSUInteger y, NSUInteger w, NSUInteger h) {
     if (w == 0 || h == 0) return NO;
     if (x + w > cols || y + h > rows) return NO;
@@ -7113,6 +7134,60 @@ void PACCLandEndPass(UIView *cv) {
                 [anchList addObject:@{@"k": k, @"x": @(ax), @"y": @(ay), @"w": @(w), @"h": @(h)}];
             } else {
                 [flow addObject:[@{@"k": k, @"x": @(x), @"y": @(y), @"w": @(w), @"h": @(h)} mutableCopy]];
+            }
+        }
+        // 0.8.160: pack every module at its full size (never shrink). Each module prefers its portrait place; when the free cells
+        // are scattered, the others move around until everything fits. Falls back to the greedy placement below if no packing exists.
+        {
+            NSMutableArray<NSDictionary *> *all = [NSMutableArray array];
+            [all addObjectsFromArray:anchList]; [all addObjectsFromArray:crossList]; [all addObjectsFromArray:flow];
+            if (all.count > 0 && all.count <= 24) {
+                [all sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+                    NSUInteger aa = [a[@"w"] unsignedIntegerValue] * [a[@"h"] unsignedIntegerValue];
+                    NSUInteger ba = [b[@"w"] unsignedIntegerValue] * [b[@"h"] unsignedIntegerValue];
+                    if (aa != ba) return aa > ba ? NSOrderedAscending : NSOrderedDescending;
+                    NSUInteger ax = [a[@"x"] unsignedIntegerValue], bx = [b[@"x"] unsignedIntegerValue];
+                    if (ax != bx) return ax < bx ? NSOrderedAscending : NSOrderedDescending;
+                    NSUInteger ay = [a[@"y"] unsignedIntegerValue], by = [b[@"y"] unsignedIntegerValue];
+                    return ay < by ? NSOrderedAscending : (ay > by ? NSOrderedDescending : NSOrderedSame);
+                }];
+                PACLItem *items = (PACLItem *)calloc(all.count, sizeof(PACLItem));
+                BOOL sane = items != NULL;
+                for (NSUInteger i = 0; sane && i < all.count; i++) {
+                    NSDictionary *d = all[i];
+                    int w = (int)[d[@"w"] unsignedIntegerValue], h = (int)[d[@"h"] unsignedIntegerValue];
+                    int px = (int)[d[@"x"] unsignedIntegerValue], py = (int)[d[@"y"] unsignedIntegerValue];
+                    if (w < 1 || h < 1 || w > (int)cols || h > (int)rows) { sane = NO; break; }
+                    PACLItem *it = &items[i];
+                    it->w = w; it->h = h; it->nc = 0;
+                    int cost[40];
+                    for (int y = 0; y + h <= (int)rows; y++)
+                        for (int x = 0; x + w <= (int)cols; x++) {
+                            if (it->nc >= 40) break;
+                            int c = abs(x - px) + abs(y - py);
+                            if ((x >= 4) != (px >= 4)) c += 6;
+                            if (x < 4 && x + w > 4) c += 4;
+                            int j = it->nc++;
+                            while (j > 0 && cost[j - 1] > c) { cost[j] = cost[j - 1]; it->cx[j] = it->cx[j - 1]; it->cy[j] = it->cy[j - 1]; j--; }
+                            cost[j] = c; it->cx[j] = x; it->cy[j] = y;
+                        }
+                }
+                if (sane) {
+                    BOOL pocc[12][12];
+                    memcpy(pocc, occ, sizeof(pocc));
+                    int nodes = 0;
+                    if (PACLDFS(items, (int)all.count, 0, pocc, &nodes) == 1) {
+                        for (NSUInteger i = 0; i < all.count; i++) {
+                            PACLItem *it = &items[i];
+                            result[all[i][@"k"]] = @[@(it->cx[it->sel]), @(it->cy[it->sel]), @(it->w), @(it->h)];
+                        }
+                        memcpy(occ, pocc, sizeof(pocc));
+                        [anchList removeAllObjects]; [crossList removeAllObjects]; [flow removeAllObjects];
+                    } else {
+                        PACCSizeLog([NSString stringWithFormat:@"landscape pack failed (%d nodes), greedy fallback", nodes]);
+                    }
+                }
+                if (items) free(items);
             }
         }
         // modules that fit their portrait place go first and keep size and place

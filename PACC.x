@@ -141,6 +141,7 @@ CGFloat PageSpan(void) {
     CGFloat extra = screenH - pageSpan;
     NSUInteger spacerRows = extra > step * 0.35 ? (NSUInteger)ceil(extra / step) : 0;
     NSUInteger total = gridRows + spacerRows;
+    if (!landscape) total += 1;   // 0.8.160: one more row between pages (the stride is counted in whole rows)
     if (!landscape && gPACPinnedStride > total) total = gPACPinnedStride;
     return (CGFloat)total * step;
 }
