@@ -139,20 +139,21 @@ __attribute__((unused)) static void PACCAddJelly(CALayer *layer, CGFloat endStre
 }
 
 __attribute__((unused)) static void PACCAddSlideSquash(CALayer *layer, CGFloat amount) {
-    // 0.8.160: squash eases in a little slower, stays squashed for the whole slide and only returns to normal when the page has arrived.
+    // 0.8.160: stronger squash (amount * 1.6), eases in a little slower, stays squashed for the slide and takes longer to come back.
+    amount *= 1.6;
     CAKeyframeAnimation *ky = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
     ky.values = @[@1.0, @(1.0 + amount), @(1.0 + amount), @1.0];
     CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
     kx.values = @[@1.0, @(1.0 - amount * 1.1), @(1.0 - amount * 1.1), @1.0];
     for (CAKeyframeAnimation *k in @[ky, kx]) {
-        k.keyTimes = @[@0.0, @0.34, @0.72, @1.0];
+        k.keyTimes = @[@0.0, @0.26, @0.46, @1.0];
         k.timingFunctions = @[[CAMediaTimingFunction functionWithControlPoints:0.35 :0.0 :0.55 :1.0],
                               [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
-                              [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut]];
+                              [CAMediaTimingFunction functionWithControlPoints:0.3 :0.0 :0.2 :1.0]];
     }
     CAAnimationGroup *g = [CAAnimationGroup animation];
     g.animations = @[ky, kx];
-    g.duration = 0.95;
+    g.duration = 1.5;
     [layer addAnimation:g forKey:@"PAnimJelly"];
 }
 

@@ -215,13 +215,13 @@ static void PACCPlace(UIView *v, CGRect f) {
 
     self.elapsedLabel = [UILabel new];
     self.elapsedLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.55];
-    self.elapsedLabel.text = @"0:00";
+    self.elapsedLabel.text = @"–:––";
     self.elapsedLabel.textAlignment = NSTextAlignmentLeft;
     [self addSubview:self.elapsedLabel];
 
     self.remainingLabel = [UILabel new];
     self.remainingLabel.textColor = [UIColor colorWithWhite:1.0 alpha:0.55];
-    self.remainingLabel.text = @"-0:00";
+    self.remainingLabel.text = @"––:––";
     self.remainingLabel.textAlignment = NSTextAlignmentRight;
     [self addSubview:self.remainingLabel];
 
@@ -726,8 +726,8 @@ static void PACCPlace(UIView *v, CGRect f) {
                     strongSelf.titleLabel.text = @"Not Playing";
                     strongSelf.artistLabel.text = @"";
                     strongSelf.progressPct = 0.0;
-                    strongSelf.elapsedLabel.text = @"0:00";
-                    strongSelf.remainingLabel.text = @"-0:00";
+                    strongSelf.elapsedLabel.text = @"–:––";
+                    strongSelf.remainingLabel.text = @"––:––";
                     strongSelf.isPlaying = NO;
                     strongSelf.durationSec = 0.0;
                     strongSelf.artworkView.contentMode = UIViewContentModeCenter;
@@ -776,8 +776,8 @@ static void PACCPlace(UIView *v, CGRect f) {
                     strongSelf.remainingLabel.text = [NSString stringWithFormat:@"-%d:%02d", (int)remaining / 60, (int)remaining % 60];
                 } else {
                     strongSelf.progressPct = 0.0;
-                    strongSelf.elapsedLabel.text   = @"0:00";
-                    strongSelf.remainingLabel.text = @"-0:00";
+                    strongSelf.elapsedLabel.text   = @"–:––";
+                    strongSelf.remainingLabel.text = @"––:––";
                 }
 
                 if (artwork) {

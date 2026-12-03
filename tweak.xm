@@ -312,38 +312,92 @@ static void PACCRelayoutStatusBars(void);
     // 1st pass: extent of ALL items of each side together (the battery view is its own subview next to the percentage label: moving
     // each one by its own dx made the battery land on top of the percentage)
     CGFloat sideMin[2] = {1e9, 1e9}, sideMax[2] = {-1e9, -1e9};
+    NSArray<UIView *> *subs = me.subviews;
+    NSUInteger ns = MIN(subs.count, (NSUInteger)24);
+    CGFloat eMin[24], eMax[24];
+    BOOL eOk[24];
+    for (NSUInteger i = 0; i < 24; i++) { eMin[i] = 1e9; eMax[i] = -1e9; eOk[i] = NO; }
     if (on) {
-        for (UIView *r in me.subviews) {
+        for (NSUInteger i = 0; i < ns; i++) {
+            UIView *r = subs[i];
             CGFloat rw = CGRectGetWidth(r.bounds);
             if (rw < 1.0 || rw > w * 0.8) continue;
             int side = r.center.x < w * 0.5 ? 1 : 0;
             CGFloat mn = 1e9, mx = -1e9;
             PACCStatusLeafExtent(r, win, &mn, &mx);
             if (mx < mn) continue;
-            sideMin[side] = MIN(sideMin[side], mn - r.transform.tx);
-            sideMax[side] = MAX(sideMax[side], mx - r.transform.tx);
+            eMin[i] = mn - r.transform.tx; eMax[i] = mx - r.transform.tx; eOk[i] = YES;
+            sideMin[side] = MIN(sideMin[side], eMin[i]);
+            sideMax[side] = MAX(sideMax[side], eMax[i]);
         }
     }
-    for (UIView *r in me.subviews) {
+    // dx per item: the side is moved as one group onto the grid edge, then items that would still touch each other (Wi-Fi icon on the
+    // network name after Wi-Fi is switched off and on, battery on the percentage) are pushed apart so nothing overlaps
+    CGFloat itemDx[24];
+    for (NSUInteger i = 0; i < 24; i++) itemDx[i] = 0.0;
+    if (on) {
+        for (int side = 0; side < 2; side++) {
+            BOOL leftSide = side == 1;
+            if (sideMax[side] < sideMin[side]) continue;
+            CGFloat dx0;
+            if (haveGrid) dx0 = leftSide ? (gl + kPACCStatusInset - sideMin[side]) : (gr - kPACCStatusInset - sideMax[side]);
+            else dx0 = leftSide ? 34.0 : -34.0;
+            dx0 = MAX(-120.0, MIN(120.0, dx0));
+            if (closing && !leftSide) dx0 *= (1.0 - gPACCStatusLand);
+            // items of this side ordered by x
+            NSMutableArray<NSNumber *> *order = [NSMutableArray array];
+            for (NSUInteger i = 0; i < ns; i++) {
+                if (!eOk[i]) continue;
+                if (((subs[i].center.x < w * 0.5) ? 1 : 0) != side) continue;
+                [order addObject:@(i)];
+            }
+            [order sortUsingComparator:^NSComparisonResult(NSNumber *x, NSNumber *y) {
+                CGFloat a1 = eMin[x.unsignedIntegerValue], b1 = eMin[y.unsignedIntegerValue];
+                return a1 < b1 ? NSOrderedAscending : (a1 > b1 ? NSOrderedDescending : NSOrderedSame);
+            }];
+            const CGFloat kGap = 2.0;
+            if (leftSide) {
+                CGFloat edge = -1e9;
+                for (NSNumber *n in order) {
+                    NSUInteger i = n.unsignedIntegerValue;
+                    CGFloat d = dx0;
+                    if (eMin[i] + d < edge + kGap) d = edge + kGap - eMin[i];
+                    itemDx[i] = d;
+                    edge = MAX(edge, eMax[i] + d);
+                }
+            } else {
+                CGFloat edge = 1e9;
+                for (NSNumber *n in [order reverseObjectEnumerator]) {
+                    NSUInteger i = n.unsignedIntegerValue;
+                    CGFloat d = dx0;
+                    if (eMax[i] + d > edge - kGap) d = edge - kGap - eMax[i];
+                    itemDx[i] = d;
+                    edge = MIN(edge, eMin[i] + d);
+                }
+            }
+            [dump appendFormat:@"side%d content %.1f..%.1f grid %.1f..%.1f dx %.1f items %lu | ", side, sideMin[side], sideMax[side], haveGrid ? gl : -1, haveGrid ? gr : -1, dx0, (unsigned long)order.count];
+        }
+    }
+    for (NSUInteger i = 0; i < subs.count; i++) {
+        UIView *r = subs[i];
         CGFloat rw = CGRectGetWidth(r.bounds);
         if (rw < 1.0 || rw > w * 0.8) { if (!CGAffineTransformIsIdentity(r.transform)) r.transform = CGAffineTransformIdentity; continue; }
-        BOOL leftSide = r.center.x < w * 0.5;
-        int side = leftSide ? 1 : 0;
-        CGFloat dx = 0.0;
-        if (on) {
-            CGFloat baseMin = sideMin[side], baseMax = sideMax[side];
-            if (baseMax >= baseMin) {
-                if (haveGrid) dx = leftSide ? (gl + kPACCStatusInset - baseMin) : (gr - kPACCStatusInset - baseMax);
-                else dx = leftSide ? 34.0 : -34.0;
-                dx = MAX(-120.0, MIN(120.0, dx));
-                // closing: the right items (battery) move out of the way of the real status bar items as the stock slide brings
-                // the bar over them; driven only by the stock bar's own position, no timing of our own
-                if (closing && !leftSide) dx *= (1.0 - gPACCStatusLand);
-                [dump appendFormat:@"%@ side%d content %.1f..%.1f grid %.1f..%.1f dx %.1f | ", NSStringFromClass(r.class), leftSide, baseMin, baseMax, haveGrid ? gl : -1, haveGrid ? gr : -1, dx];
-            }
-        }
+        CGFloat dx = i < 24 ? itemDx[i] : 0.0;
         CGAffineTransform t = CGAffineTransformMakeTranslation(dx, 0);
         if (!CGAffineTransformEqualToTransform(r.transform, t)) r.transform = t;
+    }
+    // stock items slide/fade in after Wi-Fi etc. change: measure again once they have settled (async, never inside layout)
+    {
+        static NSString *lastSig;
+        NSString *sig = [NSString stringWithFormat:@"%.1f/%.1f/%.1f/%.1f", sideMin[0], sideMax[0], sideMin[1], sideMax[1]];
+        if (![sig isEqualToString:lastSig]) {
+            lastSig = sig;
+            for (NSNumber *d in @[@0.25, @0.7]) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    PACCRelayoutStatusBars();
+                });
+            }
+        }
     }
     if (dump.length && ![dump isEqualToString:lastDump]) { lastDump = [dump copy]; PACCSizeLog([@"statusbar fg: " stringByAppendingString:dump]); }
 }
