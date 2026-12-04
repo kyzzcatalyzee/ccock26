@@ -587,7 +587,7 @@ extern "C" void PACCRelayoutStatusBarsExt(void) { PACCRelayoutStatusBars(); }
 %hook CCUIStatusLabelViewContainerView
 - (void)setAlpha:(CGFloat)a { %orig(gEnabled ? 0.0 : a); }
 - (void)setHidden:(BOOL)h { %orig(gEnabled ? YES : h); }
-- (void)layoutSubviews { %orig; if (gEnabled && !self.hidden) self.hidden = YES; }
+- (void)layoutSubviews { %orig; if (gEnabled && !((UIView *)self).hidden) ((UIView *)self).hidden = YES; }
 %end
 
 %hook CCUIModuleCollectionView

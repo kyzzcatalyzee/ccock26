@@ -1358,6 +1358,16 @@ static void PACFixGlassRadius(UIView *g) {
             [g setValue:@(r) forKey:@"lgShapeCornerRadius"];
             changed = YES;
         }
+        // 0.8.160: expanded module panel (Music): the shape rect LiquidAss draws must be the whole glass view, else the corners come out uneven (tight top, wide bottom)
+        if (panel && !CGRectIsEmpty(sr) && !CGRectEqualToRect(sr, g.bounds)) {
+            [g setValue:[NSValue valueWithCGRect:g.bounds] forKey:@"lgShapeRect"];
+            changed = YES;
+        }
+        if (panel) {
+            static NSString *lastPanel;
+            NSString *ps = [NSString stringWithFormat:@"bounds %@ shape %@ r %.1f layerR %.1f curve %@", NSStringFromCGRect(g.bounds), NSStringFromCGRect(sr), r, g.layer.cornerRadius, g.layer.cornerCurve];
+            if (![ps isEqualToString:lastPanel]) { lastPanel = ps; PACLog(@"glass panel %@", ps); }
+        }
     } @catch (__unused NSException *e) {}
     if (changed) {
         g.layer.cornerCurve = kCACornerCurveContinuous;
