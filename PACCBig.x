@@ -1021,8 +1021,8 @@ static BOOL PACBigVPNActive(void) {
     maxRows = MIN(maxRows, (NSUInteger)7);
     NSArray *list = wifi ? (card.isOn ? PACBigWiFiItems(maxRows - 1) : @[]) : PACBigBTItems(maxRows - 1);
     NSMutableArray *res = [NSMutableArray array];
-    if (wifi && card.isOn && !list.count && sPACBigWFScanning) {
-        // iOS 26: dim "Loading…" row with a spinner while the first scan runs
+    if (wifi && card.isOn && sPACBigWFScanning) {
+        // iOS 26: dim "Loading…" row with a spinner while the scan runs (also when saved networks are known: those used to fill the list at once, so the spinner never showed)
         [res addObject:@{@"t": @"Loading…", @"on": @NO, @"spin": @YES}];
     } else if (list.count) [res addObjectsFromArray:list];
     else if (wifi && card.isOn) [res addObject:@{@"t": @"No networks found", @"on": @NO, @"info": @YES}];
