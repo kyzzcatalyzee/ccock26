@@ -186,44 +186,74 @@ static NSArray<UIView *> *PACCSwipeModuleViews(UIView *cv) {
 
 // 0.8.160: every module grows around its own centre, so the growth per side must stay below half the row gap or neighbouring rows touch
 // (a tall module like Music grew 12pt per side and overlapped the 1x1 row above it). Cap the growth per side at 12pt.
+// 0 = no cap (stretch exactly as requested). Set to e.g. 8.0 to keep neighbouring rows from touching.
+static const CGFloat kPACCMaxGrowthPerSide = 1.0e6;
 static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFloat *oy) {
     CGFloat a = sy - 1.0, h = CGRectGetHeight(v.bounds);
     CGFloat k = 1.0;
-    if (a > 0.0001 && h > 1.0) k = MIN(1.0, (24.0 / h) / a);
+    if (a > 0.0001 && h > 1.0) k = MIN(1.0, (kPACCMaxGrowthPerSide * 2.0 / h) / a);
     *oy = 1.0 + a * k;
     *ox = 1.0 - (1.0 - sx) * k;
 }
 
-// 0.8.160: the stretch also pushes the rows apart (positions spread from the middle of the visible grid), so the gap between rows gets
-// LONGER while the modules grow instead of closing: ty = (module centre - grid middle) * (sy - 1).
-// The spread is centred on the middle of each PAGE (modules of the next page sit one page stride further down inside the same view;
-// one shared middle for all pages would push the whole current page upwards instead of spreading its rows).
-// how strongly the rows are pushed apart: gap growth per row = row pitch * (sy - 1) * this (row pitch 90pt: ~16pt more room per row at the full 15% stretch, so 1x1 rows end up ~21pt apart)
-static const CGFloat kPACCRowSpread = 1.2;
+// 0.8.160: rows are pushed apart so that, whatever the modules grow to (Music 4x7, Connectivity...), the clear gap between a module and
+// the module above it (that overlaps it horizontally) is at least kPACCStretchGap while stretched (kPACCBaseGap at rest, eased by the stretch amount).
+static const CGFloat kPACCBaseGap = 16.0;
+static const CGFloat kPACCStretchGap = 18.0;
 static NSInteger PACCStretchPage(UIView *v) {
     CGFloat stride = PageSpan();
     return stride > 1.0 ? (NSInteger)floor(v.center.y / stride) : 0;
 }
-static NSDictionary<NSNumber *, NSNumber *> *PACCStretchMidY(UIView *cv) {
-    NSMutableDictionary<NSNumber *, NSNumber *> *lo = [NSMutableDictionary dictionary], *hi = [NSMutableDictionary dictionary];
+// returns {view pointer -> ty}
+static NSDictionary<NSNumber *, NSNumber *> *PACCStretchShifts(UIView *cv, CGFloat sy) {
+    NSMutableDictionary<NSNumber *, NSNumber *> *out = [NSMutableDictionary dictionary];
+    CGFloat amt = MIN(1.0, MAX(0.0, (sy - 1.0) / 0.15));
+    CGFloat gapT = kPACCBaseGap + (kPACCStretchGap - kPACCBaseGap) * amt;
+    NSMutableDictionary<NSNumber *, NSMutableArray<UIView *> *> *pages = [NSMutableDictionary dictionary];
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         NSNumber *pg = @(PACCStretchPage(v));
-        CGFloat t = v.center.y - CGRectGetHeight(v.bounds) * 0.5, bt = v.center.y + CGRectGetHeight(v.bounds) * 0.5;
-        if (!lo[pg] || t < lo[pg].doubleValue) lo[pg] = @(t);
-        if (!hi[pg] || bt > hi[pg].doubleValue) hi[pg] = @(bt);
+        if (!pages[pg]) pages[pg] = [NSMutableArray array];
+        [pages[pg] addObject:v];
     }
-    NSMutableDictionary<NSNumber *, NSNumber *> *mid = [NSMutableDictionary dictionary];
-    for (NSNumber *pg in lo) mid[pg] = @((lo[pg].doubleValue + hi[pg].doubleValue) * 0.5);
-    return mid;
+    for (NSNumber *pg in pages) {
+        NSArray<UIView *> *mods = [pages[pg] sortedArrayUsingComparator:^NSComparisonResult(UIView *x, UIView *y) {
+            CGFloat tx = x.center.y - CGRectGetHeight(x.bounds) * 0.5, ty = y.center.y - CGRectGetHeight(y.bounds) * 0.5;
+            return tx < ty ? NSOrderedAscending : (tx > ty ? NSOrderedDescending : NSOrderedSame);
+        }];
+        NSUInteger n = mods.count;
+        CGFloat shift[n ?: 1], sh[n ?: 1];
+        CGFloat maxShift = 0.0;
+        for (NSUInteger i = 0; i < n; i++) {
+            UIView *vi = mods[i];
+            CGFloat hi = CGRectGetHeight(vi.bounds), ex, ey;
+            PACCCapStretch(vi, 1.0, sy, &ex, &ey);
+            sh[i] = hi * ey;
+            CGFloat top = vi.center.y - sh[i] * 0.5;
+            CGFloat need = 0.0;
+            for (NSUInteger j = 0; j < i; j++) {
+                UIView *vj = mods[j];
+                CGFloat l1 = vi.center.x - CGRectGetWidth(vi.bounds) * 0.5, r1 = vi.center.x + CGRectGetWidth(vi.bounds) * 0.5;
+                CGFloat l2 = vj.center.x - CGRectGetWidth(vj.bounds) * 0.5, r2 = vj.center.x + CGRectGetWidth(vj.bounds) * 0.5;
+                if (MIN(r1, r2) - MAX(l1, l2) < 2.0) continue;          // not above/below each other
+                if (vj.center.y >= vi.center.y) continue;
+                CGFloat bottomJ = vj.center.y + shift[j] + sh[j] * 0.5;
+                need = MAX(need, bottomJ + gapT - top);
+            }
+            shift[i] = MAX(0.0, need);
+            maxShift = MAX(maxShift, shift[i]);
+        }
+        for (NSUInteger i = 0; i < n; i++) out[@((uintptr_t)(__bridge void *)mods[i])] = @(shift[i] - maxShift * 0.5);
+    }
+    return out;
 }
-static CGFloat PACCStretchTy(UIView *v, NSDictionary<NSNumber *, NSNumber *> *mids, CGFloat sy) {
-    NSNumber *m = mids[@(PACCStretchPage(v))];
-    return m ? (v.center.y - m.doubleValue) * (sy - 1.0) * kPACCRowSpread : 0.0;
+static CGFloat PACCStretchTy(UIView *v, NSDictionary<NSNumber *, NSNumber *> *shifts, CGFloat sy) {
+    (void)sy;
+    return shifts[@((uintptr_t)(__bridge void *)v)].doubleValue;
 }
 
 static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
     CATransform3D t = (fabs(sx - 1.0) < 0.0005 && fabs(sy - 1.0) < 0.0005) ? CATransform3DIdentity : CATransform3DMakeScale(sx, sy, 1.0);
-    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchMidY(cv);
+    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
     for (UIView *v in PACCSwipeModuleViews(cv)) { CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey); v.layer.transform = (CATransform3DIsIdentity(t) ? t : CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, PACCStretchTy(v, midY, sy), 0))); }
 }
 
@@ -231,7 +261,7 @@ static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
 // cards did not follow a model transform (text stretched, the box did not) and ~30 layers per touch event made the drag lag.
 static CGFloat sSwipeAppliedStretch = 0.0;
 static void PACCAnimateModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
-    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchMidY(cv);
+    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CALayer *pres = (CALayer *)v.layer.presentationLayer;
         CGFloat cx = pres ? pres.transform.m11 : 1.0, cy = pres ? pres.transform.m22 : 1.0;
@@ -265,7 +295,7 @@ static void PACCClearModuleBounce(UIView *cv) {
 
 static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
     // 0.8.160: no bounce. The stretch is held while the page slides in and only goes back to normal slowly once the next page has arrived.
-    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchMidY(cv);
+    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, fromY);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CGFloat bx, by; PACCCapStretch(v, fromX, fromY, &bx, &by);
         CGFloat bty = PACCStretchTy(v, midY, fromY);
@@ -290,7 +320,7 @@ static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
     CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4 / 0.15 * 0.15 * 1.5;
-    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchMidY(cv);
+    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CGFloat tsx, tsy; PACCCapStretch(v, sx, sy, &tsx, &tsy);
         CGFloat tty = PACCStretchTy(v, midY, sy);
