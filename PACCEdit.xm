@@ -62,6 +62,7 @@ static const NSInteger kPACSlotTag         = 182060;
 static const void *kPACBorderKey   = &kPACBorderKey;
 static const void *kPACRemoveKey   = &kPACRemoveKey;
 static const void *kPACResizeKey   = &kPACResizeKey;
+static const void *kPACFreeStartKey = &kPACFreeStartKey;
 static const void *kPACPresKey     = &kPACPresKey;
 static __weak UIView *gPACFreeView = nil;
 static CGRect gPACFreeFrame;
@@ -978,13 +979,13 @@ static BOOL PACDragSizeAllowedForModule(NSString *mid, NSUInteger w, NSUInteger 
 static CCUILayoutSize PACResizeCandidate(NSString *mid, NSUInteger startW, NSUInteger startH, CGPoint translation) {
     if (!PACCBigKind(mid)) {
         // 0.8.160: free drag in any direction; the candidate is always the allowed size closest to where the finger is (no "stuck" at a size limit).
-        // A module whose base size is 1x1 can only be 1x1, 1x2 or 2x2.
+        // A module whose base size is 1x1 can only be 1x1, 2x1 or 2x2.
         CGFloat step = kPACStep * PACSS();
         CGFloat wantW = (CGFloat)startW + translation.x / step, wantH = (CGFloat)startH + translation.y / step;
         NSArray<NSNumber *> *base = gEditBaseSizes[mid];
         if (!base) base = PACKnownBaseSize(mid);
         BOOL oneByOne = (base.count >= 2 && base[0].unsignedIntegerValue == 1 && base[1].unsignedIntegerValue == 1);
-        NSUInteger oneCands[][2] = { {1, 1}, {1, 2}, {2, 2} };
+        NSUInteger oneCands[][2] = { {1, 1}, {2, 1}, {2, 2} };
         CGFloat best = CGFLOAT_MAX; NSUInteger bw = startW, bh = startH;
         for (NSUInteger w = 1; w <= 4; w++) {
             for (NSUInteger h = 1; h <= 4; h++) {
@@ -5804,6 +5805,16 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         objc_setAssociatedObject(g, kPACStartSzKey, @[@(sw), @(sh)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         gPACPendingResizeID = [mid copy];
         gPACPendingResizeSize = (CCUILayoutSize){sw, sh};
+        // 0.8.160: free resize - the module frame follows the finger, the grid only snaps on release
+        gPACFreeActive = NO;
+        for (UIViewController *fm in ModuleControllers(ov)) {
+            if (![PACMid(fm) isEqualToString:mid] || !fm.view.superview) continue;
+            gPACFreeVC = fm; gPACFreeView = fm.view; gPACFreeMid = [mid copy];
+            gPACFreeFrame = fm.view.frame;
+            gPACFreeCandW = sw; gPACFreeCandH = sh;
+            objc_setAssociatedObject(g, kPACFreeStartKey, [NSValue valueWithCGRect:fm.view.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            break;
+        }
         if (gHapticsEnabled) Haptic();
 
     } else if (g.state == UIGestureRecognizerStateChanged) {
@@ -5814,6 +5825,20 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         CCUILayoutSize next = PACResizeCandidate(mid, sw, sh, t);
         if (!PACSizeAllowedFor(mid, next.width, next.height)) {
             next = gPACPendingResizeSize;
+        }
+        NSValue *fsv = objc_getAssociatedObject(g, kPACFreeStartKey);
+        if (fsv && gPACFreeView && gPACFreeView.superview) {
+            CGRect f0 = fsv.CGRectValue;
+            UIView *fcv = gPACFreeView.superview;
+            CGFloat minS = kPACCell * PACSS();
+            CGFloat maxW = MAX(minS, CGRectGetWidth(fcv.bounds) - CGRectGetMinX(f0));
+            CGFloat nw = MAX(minS, MIN(maxW, CGRectGetWidth(f0) + t.x));
+            CGFloat nh = MAX(minS, CGRectGetHeight(f0) + t.y);
+            gPACFreeFrame = CGRectMake(f0.origin.x, f0.origin.y, nw, nh);
+            gPACFreeCandW = next.width; gPACFreeCandH = next.height;
+            gPACFreeActive = YES;
+            [gPACFreeView.layer removeAllAnimations];
+            PACCFreeResizeApplyFrame();
         }
         if (next.width != gPACPendingResizeSize.width ||
             next.height != gPACPendingResizeSize.height) {
@@ -5843,6 +5868,8 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
                g.state == UIGestureRecognizerStateCancelled ||
                g.state == UIGestureRecognizerStateFailed) {
         CCUILayoutSize p = gPACPendingResizeSize;
+        gPACFreeActive = NO;
+        gPACFreeView = nil; gPACFreeVC = nil; gPACFreeMid = nil;
         gPACPendingResizeID = nil;
         gPACPendingResizeSize = (CCUILayoutSize){0, 0};
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ PACGhostDrop(); });

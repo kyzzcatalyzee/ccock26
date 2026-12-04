@@ -188,7 +188,7 @@ static NSArray<UIView *> *PACCSwipeModuleViews(UIView *cv) {
 // (a tall module like Music grew 12pt per side and overlapped the 1x1 row above it). Cap the growth per side at 12pt.
 // 0 = no cap (stretch exactly as requested). Set to e.g. 8.0 to keep neighbouring rows from touching.
 static const CGFloat kPACCMaxGrowthPerSide = 12.0;      // all modules grow at most 12pt per side
-static const CGFloat kPACCMaxGrowthTall = 12.0;         // tall modules (Music 4x7, height > 300pt) keep 12pt
+static const CGFloat kPACCMaxGrowthTall = 1.0e6;        // tall modules (Music 4x7, height > 300pt): no cap, like the old version
 
 static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFloat *oy) {
     CGFloat a = sy - 1.0, h = CGRectGetHeight(v.bounds);
