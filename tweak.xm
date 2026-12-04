@@ -36,7 +36,18 @@ BOOL gPagerScrubbing = NO;
 %end
 
 static const CGFloat kPACCHomeButtonStatusRaise = 5.0; // extra raise of the CC status bar on home-button resolutions
+static BOOL PACCStatusKeepVisible(void);
 %hook CCUIStatusBar
+// 0.8.160: tapping Wi-Fi/Bluetooth shows the stock status text ("Searching for Wi-Fi Networks") and fades the status bar out for it.
+// The text is hidden below; the bar stays.
+- (void)setAlpha:(CGFloat)a {
+    if (a < 1.0 && PACCStatusKeepVisible()) a = 1.0;
+    %orig(a);
+}
+- (void)setHidden:(BOOL)h {
+    if (h && PACCStatusKeepVisible()) h = NO;
+    %orig(h);
+}
 - (void)setFrame:(CGRect)frame {
     CGRect sb = UIScreen.mainScreen.bounds;
     if (gEnabled && kPACPortScaleOn && !PACCLandscapeNow() && CGRectGetHeight(sb) < 800.0) {
@@ -571,6 +582,14 @@ static void PACCRelayoutStatusBars(void) {
     }
 }
 
+extern "C" void PACCRelayoutStatusBarsExt(void) { PACCRelayoutStatusBars(); }
+
+%hook CCUIStatusLabelViewContainerView
+- (void)setAlpha:(CGFloat)a { %orig(gEnabled ? 0.0 : a); }
+- (void)setHidden:(BOOL)h { %orig(gEnabled ? YES : h); }
+- (void)layoutSubviews { %orig; if (gEnabled && !self.hidden) self.hidden = YES; }
+%end
+
 %hook CCUIModuleCollectionView
 - (void)setFrame:(CGRect)frame {
     if (gEnabled && kPACPortScaleOn && !PACCLandscapeNow() && CGRectGetHeight(UIScreen.mainScreen.bounds) < 800.0) {
@@ -705,6 +724,9 @@ static void PACCDumpOverlayMethods(void) {
 static NSInteger gPACCLastStable = 0;
 static BOOL gPACCClosingNow = NO;
 static BOOL PACCIsClosingNow(void) { return gPACCClosingNow; }
+static BOOL PACCStatusKeepVisible(void) {
+    return gEnabled && gPACCLastStable == 1 && !gPACCClosingNow && !gEditModeActive && !gCCAModuleExpanded;
+}
 BOOL PACCClosingNowExt(void) { return gPACCClosingNow; }
 
 #define kPACCLandExtra 420.0
@@ -1115,6 +1137,11 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     }];
     %orig;
     (void)collection; (void)module;
+}
+
+- (void)setOverlayStatusBarHidden:(BOOL)hidden {
+    if (hidden && PACCStatusKeepVisible()) hidden = NO;
+    %orig(hidden);
 }
 
 - (void)moduleCollectionViewController:(id)collection didCloseExpandedModule:(id)module {

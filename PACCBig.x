@@ -1021,13 +1021,10 @@ static BOOL PACBigVPNActive(void) {
     maxRows = MIN(maxRows, (NSUInteger)7);
     NSArray *list = wifi ? (card.isOn ? PACBigWiFiItems(maxRows - 1) : @[]) : PACBigBTItems(maxRows - 1);
     NSMutableArray *res = [NSMutableArray array];
-    if (wifi && card.isOn && !sPACBigWFScan && sPACBigWFScanning) {
-        [res addObject:@{@"t": @"Searching for networks…", @"on": @NO, @"spin": @YES}];
-    } else if (list.count) {
-        [res addObjectsFromArray:list];
-        // iOS 26: the list keeps a "Searching…" row with a spinner while a scan is still running
-        if (wifi && card.isOn && sPACBigWFScanning && res.count < maxRows) [res addObject:@{@"t": @"Searching…", @"on": @NO, @"spin": @YES}];
-    }
+    if (wifi && card.isOn && !list.count && sPACBigWFScanning) {
+        // iOS 26: dim "Loading…" row with a spinner while the first scan runs
+        [res addObject:@{@"t": @"Loading…", @"on": @NO, @"spin": @YES}];
+    } else if (list.count) [res addObjectsFromArray:list];
     else if (wifi && card.isOn) [res addObject:@{@"t": @"No networks found", @"on": @NO, @"info": @YES}];
     else [res addObject:PACBigMenuItem(name, card.isOn, ^{ [wc tapped]; })];
     [res addObject:PACBigMenuItem([name stringByAppendingString:@" Settings"], NO, ^{ PACBigOpenSettings(url); })];
@@ -1070,13 +1067,6 @@ static BOOL PACBigVPNActive(void) {
         UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(44, 0, mw - 44 - 14, rowH)];
         lb.text = it[@"t"];
         if ([it[@"spin"] boolValue] || [it[@"info"] boolValue]) lb.alpha = 0.6;
-        if ([it[@"spin"] boolValue]) {
-            CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
-            pulse.fromValue = @0.35; pulse.toValue = @0.85;
-            pulse.duration = 0.9; pulse.autoreverses = YES; pulse.repeatCount = HUGE_VALF;
-            pulse.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-            [lb.layer addAnimation:pulse forKey:@"PACSearchPulse"];
-        }
         lb.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
         lb.textColor = PACBigDyn(UIColor.whiteColor, [UIColor colorWithWhite:0.08 alpha:1.0]);
         lb.userInteractionEnabled = NO;
