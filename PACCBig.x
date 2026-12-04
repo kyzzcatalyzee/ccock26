@@ -1222,9 +1222,6 @@ static BOOL PACBigVPNActive(void) {
         content.center = CGPointMake(mf.origin.x - uo.x + cs0.width * 0.5, mf.origin.y - uo.y + cs0.height * 0.5);
     }
     [menu addSubview:content];
-    // iOS 26.2: while the menu morphs open the glass sits over the text, so the lens warps the rows; it goes back under them when the morph ends
-    UIView *lensGlass = PACCLIQGlassOn() ? [menu viewWithTag:190001] : nil;
-    if (lensGlass) { PACCLIQSetFixedBlur(menu, 0.6); [menu bringSubviewToFront:lensGlass]; }
     UIView *snap = [card snapshotViewAfterScreenUpdates:NO];
     if (snap) {
         snap.frame = CGRectMake(cf.origin.x - uo.x, cf.origin.y - uo.y, cf.size.width, cf.size.height);
@@ -1256,7 +1253,6 @@ static BOOL PACBigVPNActive(void) {
             typeof(self) me = wself;
             if (!me || me->_menu != menu) return;
             menu.layer.mask = nil;
-            if (lensGlass && lensGlass.superview == menu) { [menu insertSubview:lensGlass atIndex:0]; PACCLIQSetFixedBlur(menu, 7.0); }
             menu.frame = mf;
             content.center = CGPointMake(csz.width * 0.5, csz.height * 0.5);
             menu.clipsToBounds = YES;
