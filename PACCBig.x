@@ -892,11 +892,21 @@ static NSArray<NSDictionary *> *PACBigWiFiItems(NSUInteger maxN) {
         [seen addObject:name];
         BOOL isCur = curName && [name isEqualToString:curName];
         id knownNet = known[name];
-        NSDictionary *it = PACBigMenuItem(name, isCur, ^{
+        NSDictionary *it0 = PACBigMenuItem(name, isCur, ^{
             if (isCur) return;
             if (knownNet && assoc && devObj) assoc((__bridge CFTypeRef)devObj, (__bridge CFTypeRef)knownNet, (void *)PACBigNoopAssoc, NULL);
             else PACBigOpenSettings(@"prefs:root=WIFI");
         });
+        BOOL secured = YES;
+        {
+            id netObj = knownNet;
+            if (!netObj) for (NSDictionary *e in scan) if ([e[@"n"] isEqualToString:name]) { netObj = e[@"net"]; break; }
+            BOOL (*isOpen)(CFTypeRef) = PACBigWiFiSym("WiFiNetworkIsOpen");
+            if (netObj && isOpen) secured = !isOpen((__bridge CFTypeRef)netObj);
+        }
+        NSMutableDictionary *it = [it0 mutableCopy];
+        it[@"wifi"] = @YES;
+        it[@"lock"] = @(secured);
         if (isCur) [out insertObject:it atIndex:0]; else [out addObject:it];
     }
     if (devs) CFRelease(devs);
@@ -1021,8 +1031,8 @@ static BOOL PACBigVPNActive(void) {
     maxRows = MIN(maxRows, (NSUInteger)7);
     NSArray *list = wifi ? (card.isOn ? PACBigWiFiItems(maxRows - 1) : @[]) : PACBigBTItems(maxRows - 1);
     NSMutableArray *res = [NSMutableArray array];
-    if (wifi && card.isOn && sPACBigWFScanning) {
-        // iOS 26: dim "Loading…" row with a spinner while the scan runs (also when saved networks are known: those used to fill the list at once, so the spinner never showed)
+    if (wifi && card.isOn && !list.count && sPACBigWFScanning) {
+        // iOS 26: dim "Loading…" row with a spinner only while there is nothing to show yet; a known list stays and is swapped when the scan finds something different
         [res addObject:@{@"t": @"Loading…", @"on": @NO, @"spin": @YES}];
     } else if (list.count) [res addObjectsFromArray:list];
     else if (wifi && card.isOn) [res addObject:@{@"t": @"No networks found", @"on": @NO, @"info": @YES}];
@@ -1064,7 +1074,27 @@ static BOOL PACBigVPNActive(void) {
             [row addSubview:sp];
         }
         if ([it[@"spin"] boolValue] || [it[@"info"] boolValue]) row.userInteractionEnabled = NO;
-        UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(44, 0, mw - 44 - 14, rowH)];
+        CGFloat lbX = 44.0;
+        if ([it[@"wifi"] boolValue]) {
+            lbX = 76.0;
+            UIImageSymbolConfiguration *wcfg = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold];
+            UIImageView *wi = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"wifi" withConfiguration:wcfg]];
+            wi.tintColor = PACBigDyn(UIColor.whiteColor, [UIColor colorWithWhite:0.08 alpha:1.0]);
+            wi.contentMode = UIViewContentModeCenter;
+            wi.frame = CGRectMake(42, 0, 26, rowH);
+            wi.userInteractionEnabled = NO;
+            [row addSubview:wi];
+            if ([it[@"lock"] boolValue]) {
+                UIImageSymbolConfiguration *lcfg = [UIImageSymbolConfiguration configurationWithPointSize:8 weight:UIImageSymbolWeightBold];
+                UIImageView *lk = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"lock.fill" withConfiguration:lcfg]];
+                lk.tintColor = wi.tintColor;
+                lk.contentMode = UIViewContentModeCenter;
+                lk.frame = CGRectMake(58, rowH * 0.5 + 1.0, 10, 10);
+                lk.userInteractionEnabled = NO;
+                [row addSubview:lk];
+            }
+        }
+        UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(lbX, 0, mw - lbX - 14, rowH)];
         lb.text = it[@"t"];
         if ([it[@"spin"] boolValue] || [it[@"info"] boolValue]) lb.alpha = 0.6;
         lb.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];

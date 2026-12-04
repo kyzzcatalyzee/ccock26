@@ -1299,6 +1299,14 @@ void PACBigFixLGRadius(UIView *g, CGFloat r) {
             [g setValue:@(r) forKey:@"lgShapeCornerRadius"];
             changed = YES;
         }
+        // 0.8.160: the shape LiquidAss draws must cover exactly the glass view; a stale rect (card resized after the glass was made) gives uneven corners
+        if (!CGRectIsEmpty(sr) && !CGRectEqualToRect(sr, g.bounds)) {
+            [g setValue:[NSValue valueWithCGRect:g.bounds] forKey:@"lgShapeRect"];
+            changed = YES;
+        }
+        static NSString *lastBig;
+        NSString *bs = [NSString stringWithFormat:@"bounds %@ shape %@ r %.1f layerR %.1f curve %@ cls %@", NSStringFromCGRect(g.bounds), NSStringFromCGRect(sr), r, g.layer.cornerRadius, g.layer.cornerCurve, NSStringFromClass(g.class)];
+        if (![bs isEqualToString:lastBig]) { lastBig = bs; PACLog(@"glass bigcard %@", bs); }
     } @catch (__unused NSException *ex) {}
     if (changed) {
         g.layer.cornerCurve = kCACornerCurveContinuous;
@@ -1327,7 +1335,7 @@ static void PACFixGlassRadius(UIView *g) {
     if (!PACCLIQIsActive()) return;
     for (UIView *a = g.superview; a; a = a.superview) {
         NSString *an = NSStringFromClass(a.class);
-        if ([an isEqualToString:@"PACBigCard"]) { PACBigFixLGRadius(g, a.layer.cornerRadius); return; }
+        if ([an isEqualToString:@"PACBigCard"] || [an isEqualToString:@"PACBigMusic"] || [an isEqualToString:@"PACBigConn"] || [an isEqualToString:@"PACBigToggle"]) { PACBigFixLGRadius(g, a.layer.cornerRadius); return; }
         if ([an isEqualToString:@"CCUIContentModuleContainerView"]) break;
     }
     UIView *module = nil;
