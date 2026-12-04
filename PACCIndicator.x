@@ -185,11 +185,11 @@ static NSArray<UIView *> *PACCSwipeModuleViews(UIView *cv) {
 }
 
 // 0.8.160: every module grows around its own centre, so the growth per side must stay below half the row gap or neighbouring rows touch
-// (a tall module like Music grew 12pt per side and overlapped the 1x1 row above it). Cap the growth per side at 8pt.
+// (a tall module like Music grew 12pt per side and overlapped the 1x1 row above it). Cap the growth per side at 12pt.
 static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFloat *oy) {
     CGFloat a = sy - 1.0, h = CGRectGetHeight(v.bounds);
     CGFloat k = 1.0;
-    if (a > 0.0001 && h > 1.0) k = MIN(1.0, (16.0 / h) / a);
+    if (a > 0.0001 && h > 1.0) k = MIN(1.0, (24.0 / h) / a);
     *oy = 1.0 + a * k;
     *ox = 1.0 - (1.0 - sx) * k;
 }
@@ -198,8 +198,8 @@ static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFlo
 // LONGER while the modules grow instead of closing: ty = (module centre - grid middle) * (sy - 1).
 // The spread is centred on the middle of each PAGE (modules of the next page sit one page stride further down inside the same view;
 // one shared middle for all pages would push the whole current page upwards instead of spreading its rows).
-// how strongly the rows are pushed apart: gap growth per row = row pitch * (sy - 1) * this (the 12pt gap grows by ~24pt at the full 15% stretch)
-static const CGFloat kPACCRowSpread = 2.0;
+// how strongly the rows are pushed apart: gap growth per row = row pitch * (sy - 1) * this (row pitch 90pt: ~16pt more room per row at the full 15% stretch, so 1x1 rows end up ~21pt apart)
+static const CGFloat kPACCRowSpread = 1.2;
 static NSInteger PACCStretchPage(UIView *v) {
     CGFloat stride = PageSpan();
     return stride > 1.0 ? (NSInteger)floor(v.center.y / stride) : 0;
