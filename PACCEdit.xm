@@ -1290,6 +1290,20 @@ static CGFloat PACRadiusForMid(NSString *mid, NSUInteger w, NSUInteger h) {
 
 static void PACLog(NSString *fmt, ...) NS_FORMAT_FUNCTION(1, 2);
 
+// 0.8.160: LiquidAss applyFilters returns early once a filter is attached, so the shader keeps the radius step it was first built with.
+// When our radius fix changes the corner radius (or the card is resized) the glass must be rebuilt, otherwise Music 4x2 stays pill-shaped.
+static void PACLGRefilterIfNeeded(UIView *g) {
+    static const char kStep = 0;
+    CGFloat shortest = MIN(g.bounds.size.width, g.bounds.size.height);
+    if (shortest < 1.0) return;
+    NSInteger step = (NSInteger)llround(MAX(0.0, MIN(0.5, g.layer.cornerRadius / shortest)) * 32.0);
+    NSNumber *old = objc_getAssociatedObject(g, &kStep);
+    if (old && labs(old.integerValue - step) < 1) return;
+    objc_setAssociatedObject(g, &kStep, @(step), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    SEL inv = NSSelectorFromString(@"lgInvalidateFilterContents");
+    if ([g respondsToSelector:inv]) ((void (*)(id, SEL))objc_msgSend)(g, inv);
+}
+
 void PACBigFixLGRadius(UIView *g, CGFloat r) {
     BOOL changed = fabs(g.layer.cornerRadius - r) > 0.5;
     if (changed) g.layer.cornerRadius = r;
@@ -1312,6 +1326,7 @@ void PACBigFixLGRadius(UIView *g, CGFloat r) {
         g.layer.cornerCurve = kCACornerCurveContinuous;
         if ([g respondsToSelector:NSSelectorFromString(@"updateSpecular")]) ((void (*)(id, SEL))objc_msgSend)(g, NSSelectorFromString(@"updateSpecular"));
     }
+    PACLGRefilterIfNeeded(g);
 }
 
 void PACBigRefreshLG(UIView *root) {
@@ -1381,6 +1396,7 @@ static void PACFixGlassRadius(UIView *g) {
         g.layer.cornerCurve = kCACornerCurveContinuous;
         if ([g respondsToSelector:NSSelectorFromString(@"updateSpecular")]) ((void (*)(id, SEL))objc_msgSend)(g, NSSelectorFromString(@"updateSpecular"));
         if ([g respondsToSelector:NSSelectorFromString(@"applyFilters")]) ((void (*)(id, SEL))objc_msgSend)(g, NSSelectorFromString(@"applyFilters"));
+        PACLGRefilterIfNeeded(g);
         static int logged = 0;
         if (logged++ < 8) PACCSizeLog([NSString stringWithFormat:@"glass fix %@ size=%@ module=%@ r=%.1f", NSStringFromClass(g.class), NSStringFromCGSize(gs), NSStringFromCGSize(ms), r]);
     }

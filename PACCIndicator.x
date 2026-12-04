@@ -187,11 +187,13 @@ static NSArray<UIView *> *PACCSwipeModuleViews(UIView *cv) {
 // 0.8.160: every module grows around its own centre, so the growth per side must stay below half the row gap or neighbouring rows touch
 // (a tall module like Music grew 12pt per side and overlapped the 1x1 row above it). Cap the growth per side at 12pt.
 // 0 = no cap (stretch exactly as requested). Set to e.g. 8.0 to keep neighbouring rows from touching.
-static const CGFloat kPACCMaxGrowthPerSide = 1.0e6;
+static const CGFloat kPACCMaxGrowthPerSide = 10.0;      // all modules grow at most 10pt per side
+static const CGFloat kPACCMaxGrowthTall = 12.0;         // tall modules (Music 4x7, height > 300pt) keep 12pt
+
 static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFloat *oy) {
     CGFloat a = sy - 1.0, h = CGRectGetHeight(v.bounds);
     CGFloat k = 1.0;
-    if (a > 0.0001 && h > 1.0) k = MIN(1.0, (kPACCMaxGrowthPerSide * 2.0 / h) / a);
+    if (a > 0.0001 && h > 1.0) k = MIN(1.0, (((h > 300.0) ? kPACCMaxGrowthTall : kPACCMaxGrowthPerSide) * 2.0 / h) / a);
     *oy = 1.0 + a * k;
     *ox = 1.0 - (1.0 - sx) * k;
 }
@@ -199,7 +201,7 @@ static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFlo
 // 0.8.160: rows are pushed apart so that, whatever the modules grow to (Music 4x7, Connectivity...), the clear gap between a module and
 // the module above it (that overlaps it horizontally) is at least kPACCStretchGap while stretched (kPACCBaseGap at rest, eased by the stretch amount).
 static const CGFloat kPACCBaseGap = 16.0;
-static const CGFloat kPACCStretchGap = 18.0;
+static const CGFloat kPACCStretchGap = 17.0;
 static NSInteger PACCStretchPage(UIView *v) {
     CGFloat stride = PageSpan();
     return stride > 1.0 ? (NSInteger)floor(v.center.y / stride) : 0;
