@@ -196,22 +196,34 @@ static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFlo
 
 // 0.8.160: the stretch also pushes the rows apart (positions spread from the middle of the visible grid), so the gap between rows gets
 // LONGER while the modules grow instead of closing: ty = (module centre - grid middle) * (sy - 1).
-static CGFloat PACCStretchMidY(UIView *cv) {
-    CGFloat lo = CGFLOAT_MAX, hi = -CGFLOAT_MAX;
-    for (UIView *v in PACCSwipeModuleViews(cv)) {
-        if (v.alpha < 0.05) continue;
-        lo = MIN(lo, v.center.y - CGRectGetHeight(v.bounds) * 0.5);
-        hi = MAX(hi, v.center.y + CGRectGetHeight(v.bounds) * 0.5);
-    }
-    return (lo > hi) ? 0.0 : (lo + hi) * 0.5;
+// The spread is centred on the middle of each PAGE (modules of the next page sit one page stride further down inside the same view;
+// one shared middle for all pages would push the whole current page upwards instead of spreading its rows).
+// how strongly the rows are pushed apart: gap growth per row = row pitch * (sy - 1) * this (the 12pt gap grows by ~24pt at the full 15% stretch)
+static const CGFloat kPACCRowSpread = 2.0;
+static NSInteger PACCStretchPage(UIView *v) {
+    CGFloat stride = PageSpan();
+    return stride > 1.0 ? (NSInteger)floor(v.center.y / stride) : 0;
 }
-static CGFloat PACCStretchTy(UIView *v, CGFloat midY, CGFloat sy) {
-    return (v.center.y - midY) * (sy - 1.0);
+static NSDictionary<NSNumber *, NSNumber *> *PACCStretchMidY(UIView *cv) {
+    NSMutableDictionary<NSNumber *, NSNumber *> *lo = [NSMutableDictionary dictionary], *hi = [NSMutableDictionary dictionary];
+    for (UIView *v in PACCSwipeModuleViews(cv)) {
+        NSNumber *pg = @(PACCStretchPage(v));
+        CGFloat t = v.center.y - CGRectGetHeight(v.bounds) * 0.5, bt = v.center.y + CGRectGetHeight(v.bounds) * 0.5;
+        if (!lo[pg] || t < lo[pg].doubleValue) lo[pg] = @(t);
+        if (!hi[pg] || bt > hi[pg].doubleValue) hi[pg] = @(bt);
+    }
+    NSMutableDictionary<NSNumber *, NSNumber *> *mid = [NSMutableDictionary dictionary];
+    for (NSNumber *pg in lo) mid[pg] = @((lo[pg].doubleValue + hi[pg].doubleValue) * 0.5);
+    return mid;
+}
+static CGFloat PACCStretchTy(UIView *v, NSDictionary<NSNumber *, NSNumber *> *mids, CGFloat sy) {
+    NSNumber *m = mids[@(PACCStretchPage(v))];
+    return m ? (v.center.y - m.doubleValue) * (sy - 1.0) * kPACCRowSpread : 0.0;
 }
 
 static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
     CATransform3D t = (fabs(sx - 1.0) < 0.0005 && fabs(sy - 1.0) < 0.0005) ? CATransform3DIdentity : CATransform3DMakeScale(sx, sy, 1.0);
-    CGFloat midY = PACCStretchMidY(cv);
+    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchMidY(cv);
     for (UIView *v in PACCSwipeModuleViews(cv)) { CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey); v.layer.transform = (CATransform3DIsIdentity(t) ? t : CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, PACCStretchTy(v, midY, sy), 0))); }
 }
 
@@ -219,7 +231,7 @@ static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
 // cards did not follow a model transform (text stretched, the box did not) and ~30 layers per touch event made the drag lag.
 static CGFloat sSwipeAppliedStretch = 0.0;
 static void PACCAnimateModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
-    CGFloat midY = PACCStretchMidY(cv);
+    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchMidY(cv);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CALayer *pres = (CALayer *)v.layer.presentationLayer;
         CGFloat cx = pres ? pres.transform.m11 : 1.0, cy = pres ? pres.transform.m22 : 1.0;
@@ -253,7 +265,7 @@ static void PACCClearModuleBounce(UIView *cv) {
 
 static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
     // 0.8.160: no bounce. The stretch is held while the page slides in and only goes back to normal slowly once the next page has arrived.
-    CGFloat midY = PACCStretchMidY(cv);
+    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchMidY(cv);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CGFloat bx, by; PACCCapStretch(v, fromX, fromY, &bx, &by);
         CGFloat bty = PACCStretchTy(v, midY, fromY);
@@ -278,7 +290,7 @@ static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
     CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4 / 0.15 * 0.15 * 1.5;
-    CGFloat midY = PACCStretchMidY(cv);
+    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchMidY(cv);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CGFloat tsx, tsy; PACCCapStretch(v, sx, sy, &tsx, &tsy);
         CGFloat tty = PACCStretchTy(v, midY, sy);
