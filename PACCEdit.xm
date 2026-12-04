@@ -976,6 +976,30 @@ static BOOL PACDragSizeAllowedForModule(NSString *mid, NSUInteger w, NSUInteger 
 }
 
 static CCUILayoutSize PACResizeCandidate(NSString *mid, NSUInteger startW, NSUInteger startH, CGPoint translation) {
+    if (!PACCBigKind(mid)) {
+        // 0.8.160: free drag in any direction; the candidate is always the allowed size closest to where the finger is (no "stuck" at a size limit).
+        // A module whose base size is 1x1 can only be 1x1, 1x2 or 2x2.
+        CGFloat step = kPACStep * PACSS();
+        CGFloat wantW = (CGFloat)startW + translation.x / step, wantH = (CGFloat)startH + translation.y / step;
+        NSArray<NSNumber *> *base = gEditBaseSizes[mid];
+        if (!base) base = PACKnownBaseSize(mid);
+        BOOL oneByOne = (base.count >= 2 && base[0].unsignedIntegerValue == 1 && base[1].unsignedIntegerValue == 1);
+        NSUInteger oneCands[][2] = { {1, 1}, {1, 2}, {2, 2} };
+        CGFloat best = CGFLOAT_MAX; NSUInteger bw = startW, bh = startH;
+        for (NSUInteger w = 1; w <= 4; w++) {
+            for (NSUInteger h = 1; h <= 4; h++) {
+                if (!PACSizeAllowed(w, h)) continue;
+                if (oneByOne) {
+                    BOOL ok = NO;
+                    for (int i = 0; i < 3; i++) if (oneCands[i][0] == w && oneCands[i][1] == h) ok = YES;
+                    if (!ok) continue;
+                }
+                CGFloat dw = (CGFloat)w - wantW, dh = (CGFloat)h - wantH, d = dw * dw + dh * dh;
+                if (d < best) { best = d; bw = w; bh = h; }
+            }
+        }
+        return (CCUILayoutSize){bw, bh};
+    }
     NSInteger dc = (NSInteger)floor(translation.x / (kPACStep * PACSS()) + 0.5);
     NSInteger dr = (NSInteger)floor(translation.y / (kPACStep * PACSS()) + 0.5);
     NSInteger nw = MAX(1, MIN(4, (NSInteger)startW + dc));

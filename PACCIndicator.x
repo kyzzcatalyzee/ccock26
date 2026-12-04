@@ -187,7 +187,7 @@ static NSArray<UIView *> *PACCSwipeModuleViews(UIView *cv) {
 // 0.8.160: every module grows around its own centre, so the growth per side must stay below half the row gap or neighbouring rows touch
 // (a tall module like Music grew 12pt per side and overlapped the 1x1 row above it). Cap the growth per side at 12pt.
 // 0 = no cap (stretch exactly as requested). Set to e.g. 8.0 to keep neighbouring rows from touching.
-static const CGFloat kPACCMaxGrowthPerSide = 10.0;      // all modules grow at most 10pt per side
+static const CGFloat kPACCMaxGrowthPerSide = 12.0;      // all modules grow at most 12pt per side
 static const CGFloat kPACCMaxGrowthTall = 12.0;         // tall modules (Music 4x7, height > 300pt) keep 12pt
 
 static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFloat *oy) {
@@ -200,8 +200,9 @@ static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFlo
 
 // 0.8.160: rows are pushed apart so that, whatever the modules grow to (Music 4x7, Connectivity...), the clear gap between a module and
 // the module above it (that overlaps it horizontally) is at least kPACCStretchGap while stretched (kPACCBaseGap at rest, eased by the stretch amount).
+static const BOOL kPACCRowGapAnim = NO;
 static const CGFloat kPACCBaseGap = 16.0;
-static const CGFloat kPACCStretchGap = 17.0;
+static const CGFloat kPACCStretchGap = 16.0;
 static NSInteger PACCStretchPage(UIView *v) {
     CGFloat stride = PageSpan();
     return stride > 1.0 ? (NSInteger)floor(v.center.y / stride) : 0;
@@ -209,6 +210,7 @@ static NSInteger PACCStretchPage(UIView *v) {
 // returns {view pointer -> ty}
 static NSDictionary<NSNumber *, NSNumber *> *PACCStretchShifts(UIView *cv, CGFloat sy) {
     NSMutableDictionary<NSNumber *, NSNumber *> *out = [NSMutableDictionary dictionary];
+    if (!kPACCRowGapAnim) return out;   // row-gap animation removed: modules only stretch in place (12pt per side)
     CGFloat amt = MIN(1.0, MAX(0.0, (sy - 1.0) / 0.15));
     CGFloat gapT = kPACCBaseGap + (kPACCStretchGap - kPACCBaseGap) * amt;
     NSMutableDictionary<NSNumber *, NSMutableArray<UIView *> *> *pages = [NSMutableDictionary dictionary];
