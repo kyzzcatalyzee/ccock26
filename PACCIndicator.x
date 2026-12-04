@@ -179,40 +179,63 @@ static NSArray<UIView *> *PACCSwipeModuleViews(UIView *cv) {
     NSMutableArray<UIView *> *a = [NSMutableArray array];
     for (UIView *v in cv.subviews) {
         if (v.hidden || CGRectGetHeight(v.bounds) < 8.0 || CGRectGetWidth(v.bounds) < 8.0) continue;
-        // the home-made connectivity module is ONE module made of several boxes and pills: stretch each of them on its own
-        if ([NSStringFromClass(v.class) hasSuffix:@"PACBigConn"]) {
-            BOOL any = NO;
-            for (UIView *c in v.subviews) {
-                if (!c.hidden && [NSStringFromClass(c.class) isEqualToString:@"PACBigCard"] &&
-                    CGRectGetHeight(c.bounds) >= 8.0 && CGRectGetWidth(c.bounds) >= 8.0) { [a addObject:c]; any = YES; }
-            }
-            if (any) continue;
-        }
         [a addObject:v];
     }
     return a;
 }
 
+// 0.8.160: every module grows around its own centre, so the growth per side must stay below half the row gap or neighbouring rows touch
+// (a tall module like Music grew 12pt per side and overlapped the 1x1 row above it). Cap the growth per side at 8pt.
+static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFloat *oy) {
+    CGFloat a = sy - 1.0, h = CGRectGetHeight(v.bounds);
+    CGFloat k = 1.0;
+    if (a > 0.0001 && h > 1.0) k = MIN(1.0, (16.0 / h) / a);
+    *oy = 1.0 + a * k;
+    *ox = 1.0 - (1.0 - sx) * k;
+}
+
+// 0.8.160: the stretch also pushes the rows apart (positions spread from the middle of the visible grid), so the gap between rows gets
+// LONGER while the modules grow instead of closing: ty = (module centre - grid middle) * (sy - 1).
+static CGFloat PACCStretchMidY(UIView *cv) {
+    CGFloat lo = CGFLOAT_MAX, hi = -CGFLOAT_MAX;
+    for (UIView *v in PACCSwipeModuleViews(cv)) {
+        if (v.alpha < 0.05) continue;
+        lo = MIN(lo, v.center.y - CGRectGetHeight(v.bounds) * 0.5);
+        hi = MAX(hi, v.center.y + CGRectGetHeight(v.bounds) * 0.5);
+    }
+    return (lo > hi) ? 0.0 : (lo + hi) * 0.5;
+}
+static CGFloat PACCStretchTy(UIView *v, CGFloat midY, CGFloat sy) {
+    return (v.center.y - midY) * (sy - 1.0);
+}
+
 static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
     CATransform3D t = (fabs(sx - 1.0) < 0.0005 && fabs(sy - 1.0) < 0.0005) ? CATransform3DIdentity : CATransform3DMakeScale(sx, sy, 1.0);
-    for (UIView *v in PACCSwipeModuleViews(cv)) v.layer.transform = t;
+    CGFloat midY = PACCStretchMidY(cv);
+    for (UIView *v in PACCSwipeModuleViews(cv)) { CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey); v.layer.transform = (CATransform3DIsIdentity(t) ? t : CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, PACCStretchTy(v, midY, sy), 0))); }
 }
 
 // Live stretch while dragging is driven by a few short animations instead of a model transform on every touch event: glass (filter)
 // cards did not follow a model transform (text stretched, the box did not) and ~30 layers per touch event made the drag lag.
 static CGFloat sSwipeAppliedStretch = 0.0;
 static void PACCAnimateModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
+    CGFloat midY = PACCStretchMidY(cv);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CALayer *pres = (CALayer *)v.layer.presentationLayer;
         CGFloat cx = pres ? pres.transform.m11 : 1.0, cy = pres ? pres.transform.m22 : 1.0;
         if (cx < 0.5 || cx > 1.5) cx = 1.0;
         if (cy < 0.5 || cy > 1.5) cy = 1.0;
+        CGFloat tx, ty; PACCCapStretch(v, sx, sy, &tx, &ty);
         CABasicAnimation *ay = [CABasicAnimation animationWithKeyPath:@"transform.scale.y"];
-        ay.fromValue = @(cy); ay.toValue = @(sy);
+        ay.fromValue = @(cy); ay.toValue = @(ty);
         CABasicAnimation *ax = [CABasicAnimation animationWithKeyPath:@"transform.scale.x"];
-        ax.fromValue = @(cx); ax.toValue = @(sx);
+        ax.fromValue = @(cx); ax.toValue = @(tx);
+        CABasicAnimation *at = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+        CGFloat curT = pres ? pres.transform.m42 : 0.0;
+        if (fabs(curT) > 400.0) curT = 0.0;
+        at.fromValue = @(curT); at.toValue = @(PACCStretchTy(v, midY, sy));
         CAAnimationGroup *g = [CAAnimationGroup animation];
-        g.animations = @[ay, ax];
+        g.animations = @[ay, ax, at];
         g.duration = 0.14;
         g.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
         g.fillMode = kCAFillModeForwards;
@@ -230,18 +253,23 @@ static void PACCClearModuleBounce(UIView *cv) {
 
 static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
     // 0.8.160: no bounce. The stretch is held while the page slides in and only goes back to normal slowly once the next page has arrived.
+    CGFloat midY = PACCStretchMidY(cv);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
+        CGFloat bx, by; PACCCapStretch(v, fromX, fromY, &bx, &by);
+        CGFloat bty = PACCStretchTy(v, midY, fromY);
+        CAKeyframeAnimation *kt = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+        kt.values = @[@(bty), @(bty), @0.0];
         CAKeyframeAnimation *ky = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
-        ky.values = @[@(fromY), @(fromY), @1.0];
+        ky.values = @[@(by), @(by), @1.0];
         CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
-        kx.values = @[@(fromX), @(fromX), @1.0];
-        for (CAKeyframeAnimation *k in @[ky, kx]) {
+        kx.values = @[@(bx), @(bx), @1.0];
+        for (CAKeyframeAnimation *k in @[ky, kx, kt]) {
             k.keyTimes = @[@0.0, @0.34, @1.0];
             k.timingFunctions = @[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
                                   [CAMediaTimingFunction functionWithControlPoints:0.4 :0.0 :0.2 :1.0]];
         }
         CAAnimationGroup *g = [CAAnimationGroup animation];
-        g.animations = @[ky, kx];
+        g.animations = @[ky, kx, kt];
         g.duration = 0.70;
         [v.layer addAnimation:g forKey:@"PAnimJelly"];
     }
@@ -250,19 +278,24 @@ static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
     CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4 / 0.15 * 0.15 * 1.5;
+    CGFloat midY = PACCStretchMidY(cv);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
+        CGFloat tsx, tsy; PACCCapStretch(v, sx, sy, &tsx, &tsy);
+        CGFloat tty = PACCStretchTy(v, midY, sy);
+        CAKeyframeAnimation *kt = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+        kt.values = @[@0.0, @(tty), @(tty), @0.0];
         CAKeyframeAnimation *ky = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
-        ky.values = @[@1.0, @(sy), @(sy), @1.0];
+        ky.values = @[@1.0, @(tsy), @(tsy), @1.0];
         CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
-        kx.values = @[@1.0, @(sx), @(sx), @1.0];
-        for (CAKeyframeAnimation *k in @[ky, kx]) {
+        kx.values = @[@1.0, @(tsx), @(tsx), @1.0];
+        for (CAKeyframeAnimation *k in @[ky, kx, kt]) {
             k.keyTimes = @[@0.0, @0.26, @0.40, @1.0];
             k.timingFunctions = @[[CAMediaTimingFunction functionWithControlPoints:0.35 :0.0 :0.55 :1.0],
                                   [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
                                   [CAMediaTimingFunction functionWithControlPoints:0.4 :0.0 :0.2 :1.0]];
         }
         CAAnimationGroup *g = [CAAnimationGroup animation];
-        g.animations = @[ky, kx];
+        g.animations = @[ky, kx, kt];
         g.duration = 0.70;
         [v.layer addAnimation:g forKey:@"PAnimJelly"];
     }

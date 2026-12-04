@@ -791,6 +791,7 @@ static void PACBigNoopAssoc(void *d, void *n, CFDictionaryRef r, int e, void *c)
 static CFTypeRef sPACBigWFClient;
 static NSArray<NSDictionary *> *sPACBigWFScan;
 static BOOL sPACBigWFScanning;
+static CFTimeInterval sPACBigWFScanTime; // when the last scan finished
 static BOOL sPACBigWFScheduled;
 
 static void PACBigWFScanCB(CFTypeRef dev, CFArrayRef results, CFTypeRef err, void *ctx) {
@@ -817,6 +818,7 @@ static void PACBigWFScanCB(CFTypeRef dev, CFArrayRef results, CFTypeRef err, voi
     }];
     dispatch_async(dispatch_get_main_queue(), ^{
         sPACBigWFScan = sorted;
+        sPACBigWFScanTime = CACurrentMediaTime();
         sPACBigWFScanning = NO;
         [[NSNotificationCenter defaultCenter] postNotificationName:@"PACBigWiFiScanDone" object:nil];
     });
@@ -1031,7 +1033,7 @@ static BOOL PACBigVPNActive(void) {
     maxRows = MIN(maxRows, (NSUInteger)7);
     NSArray *list = wifi ? (card.isOn ? PACBigWiFiItems(maxRows - 1) : @[]) : PACBigBTItems(maxRows - 1);
     NSMutableArray *res = [NSMutableArray array];
-    if (wifi && card.isOn && !list.count && sPACBigWFScanning) {
+    if (wifi && card.isOn && sPACBigWFScanning && (!list.count || !sPACBigWFScan || CACurrentMediaTime() - sPACBigWFScanTime > 20.0)) {
         // iOS 26: dim "Loading…" row with a spinner only while there is nothing to show yet; a known list stays and is swapped when the scan finds something different
         [res addObject:@{@"t": @"Loading…", @"on": @NO, @"spin": @YES}];
     } else if (list.count) [res addObjectsFromArray:list];
@@ -1114,17 +1116,8 @@ static BOOL PACBigVPNActive(void) {
     }
     return content;
 }
-- (void)pacScanUpdated {
-    PACBigCard *card = _menuCard;
-    UIView *menu = _menu;
-    if (!menu || !card || ![card.key isEqualToString:@"wifi"]) return;
-    NSArray<NSDictionary *> *items = [self menuItemsForCard:card];
-    if (!items.count) return;
-    BOOL same = items.count == _menuItems.count;
-    for (NSUInteger i = 0; same && i < items.count; i++) {
-        if (![items[i][@"t"] isEqualToString:_menuItems[i][@"t"]] || [items[i][@"on"] boolValue] != [_menuItems[i][@"on"] boolValue]) same = NO;
-    }
-    if (same) return;
+- (void)pacSwapMenuItems:(NSArray<NSDictionary *> *)items card:(PACBigCard *)card menu:(UIView *)menu {
+    if (!menu || _menu != menu || !items.count) return;
     _menuItems = items;
     CGFloat mw = menu.bounds.size.width;
     CGRect mf = [self pacMenuFrameForCount:items.count card:card width:mw];
@@ -1137,6 +1130,19 @@ static BOOL PACBigVPNActive(void) {
     [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.86 initialSpringVelocity:0.0
                         options:UIViewAnimationOptionAllowUserInteraction
                      animations:^{ menu.frame = mf; } completion:nil];
+}
+- (void)pacScanUpdated {
+    PACBigCard *card = _menuCard;
+    UIView *menu = _menu;
+    if (!menu || !card || ![card.key isEqualToString:@"wifi"]) return;
+    NSArray<NSDictionary *> *items = [self menuItemsForCard:card];
+    if (!items.count) return;
+    BOOL same = items.count == _menuItems.count;
+    for (NSUInteger i = 0; same && i < items.count; i++) {
+        if (![items[i][@"t"] isEqualToString:_menuItems[i][@"t"]] || [items[i][@"on"] boolValue] != [_menuItems[i][@"on"] boolValue]) same = NO;
+    }
+    if (same) return;
+    [self pacSwapMenuItems:items card:card menu:menu];
 }
 - (void)openMenuFromCard:(PACBigCard *)card {
     if (_menu || !card || !self.window) return;
@@ -1216,6 +1222,9 @@ static BOOL PACBigVPNActive(void) {
         content.center = CGPointMake(mf.origin.x - uo.x + cs0.width * 0.5, mf.origin.y - uo.y + cs0.height * 0.5);
     }
     [menu addSubview:content];
+    // iOS 26.2: while the menu morphs open the glass sits over the text, so the lens warps the rows; it goes back under them when the morph ends
+    UIView *lensGlass = PACCLIQGlassOn() ? [menu viewWithTag:190001] : nil;
+    if (lensGlass) { PACCLIQSetFixedBlur(menu, 0.6); [menu bringSubviewToFront:lensGlass]; }
     UIView *snap = [card snapshotViewAfterScreenUpdates:NO];
     if (snap) {
         snap.frame = CGRectMake(cf.origin.x - uo.x, cf.origin.y - uo.y, cf.size.width, cf.size.height);
@@ -1247,6 +1256,7 @@ static BOOL PACBigVPNActive(void) {
             typeof(self) me = wself;
             if (!me || me->_menu != menu) return;
             menu.layer.mask = nil;
+            if (lensGlass && lensGlass.superview == menu) { [menu insertSubview:lensGlass atIndex:0]; PACCLIQSetFixedBlur(menu, 7.0); }
             menu.frame = mf;
             content.center = CGPointMake(csz.width * 0.5, csz.height * 0.5);
             menu.clipsToBounds = YES;

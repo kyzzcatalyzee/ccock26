@@ -1306,7 +1306,7 @@ void PACBigFixLGRadius(UIView *g, CGFloat r) {
         }
         static NSString *lastBig;
         NSString *bs = [NSString stringWithFormat:@"bounds %@ shape %@ r %.1f layerR %.1f curve %@ cls %@", NSStringFromCGRect(g.bounds), NSStringFromCGRect(sr), r, g.layer.cornerRadius, g.layer.cornerCurve, NSStringFromClass(g.class)];
-        if (![bs isEqualToString:lastBig]) { lastBig = bs; PACLog(@"glass bigcard %@", bs); }
+        if (![bs isEqualToString:lastBig]) { lastBig = bs; PACCSizeLog([NSString stringWithFormat:@"glass bigcard %@", bs]); }
     } @catch (__unused NSException *ex) {}
     if (changed) {
         g.layer.cornerCurve = kCACornerCurveContinuous;
@@ -1350,11 +1350,11 @@ static void PACFixGlassRadius(UIView *g) {
     static int skipLogged = 0, skipLogged2 = 0;
     BOOL panel = !module && g.superview && [NSStringFromClass(g.superview.class) hasPrefix:@"CCUIContentModuleContentContainer"]
                  && gs.width > 300 && gs.height > 300;
-    if (!module && !panel) { if (wide && skipLogged++ < 3) PACLog(@"glass skip (no module) %@", chain); return; }
+    if (!module && !panel) { if (wide && skipLogged++ < 6) PACCSizeLog([NSString stringWithFormat:@"glass skip (no module) %@ size=%@ r=%.1f", chain, NSStringFromCGSize(gs), g.layer.cornerRadius]); return; }
     CGSize ms = panel ? gs : module.bounds.size;
     if (gs.width < 30 || gs.height < 30) return;
     if (gs.width < ms.width * 0.8 && gs.height < ms.height * 0.8) {
-        if (wide && skipLogged2++ < 3) PACLog(@"glass skip (size) %@ module=%@ %@", NSStringFromCGSize(gs), NSStringFromCGSize(ms), chain);
+        if (wide && skipLogged2++ < 6) PACCSizeLog([NSString stringWithFormat:@"glass skip (size) %@ module=%@ %@", NSStringFromCGSize(gs), NSStringFromCGSize(ms), chain]);
         return;
     }
     CGFloat r = MIN(floor(kPACCell * 0.5), MIN(gs.width, gs.height) * 0.5);
@@ -1374,7 +1374,7 @@ static void PACFixGlassRadius(UIView *g) {
         if (panel) {
             static NSString *lastPanel;
             NSString *ps = [NSString stringWithFormat:@"bounds %@ shape %@ r %.1f layerR %.1f curve %@", NSStringFromCGRect(g.bounds), NSStringFromCGRect(sr), r, g.layer.cornerRadius, g.layer.cornerCurve];
-            if (![ps isEqualToString:lastPanel]) { lastPanel = ps; PACLog(@"glass panel %@", ps); }
+            if (![ps isEqualToString:lastPanel]) { lastPanel = ps; PACCSizeLog([NSString stringWithFormat:@"glass panel %@", ps]); }
         }
     } @catch (__unused NSException *e) {}
     if (changed) {
@@ -1382,7 +1382,7 @@ static void PACFixGlassRadius(UIView *g) {
         if ([g respondsToSelector:NSSelectorFromString(@"updateSpecular")]) ((void (*)(id, SEL))objc_msgSend)(g, NSSelectorFromString(@"updateSpecular"));
         if ([g respondsToSelector:NSSelectorFromString(@"applyFilters")]) ((void (*)(id, SEL))objc_msgSend)(g, NSSelectorFromString(@"applyFilters"));
         static int logged = 0;
-        if (logged++ < 8) PACLog(@"glass fix %@ size=%@ module=%@ r=%.1f", NSStringFromClass(g.class), NSStringFromCGSize(gs), NSStringFromCGSize(ms), r);
+        if (logged++ < 8) PACCSizeLog([NSString stringWithFormat:@"glass fix %@ size=%@ module=%@ r=%.1f", NSStringFromClass(g.class), NSStringFromCGSize(gs), NSStringFromCGSize(ms), r]);
     }
 }
 
