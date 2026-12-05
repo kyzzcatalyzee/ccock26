@@ -158,22 +158,32 @@ void PACCFreeResizeApplyFrame(void) {
                 if (![NSStringFromClass(gv.class) isEqualToString:@"PACCLIQGlassView"]) continue;
                 CGRect gf = CGRectMake(0, 0, gPACFreeFrame.size.width, gPACFreeFrame.size.height);
                 if (!CGRectEqualToRect(gv.frame, gf)) { gv.autoresizingMask = UIViewAutoresizingNone; gv.frame = gf; }
+                // same corner radius as a normal module at every size (it was keeping a stale, much bigger radius -> round blob at 2x2)
+                CGFloat gr = MIN(kPACCell * 0.5, MIN(gf.size.width, gf.size.height) * 0.5);
+                if (fabs([[gv valueForKey:@"glassCornerRadius"] doubleValue] - gr) > 0.1) { [gv setValue:@(gr) forKey:@"glassCornerRadius"]; gv.layer.cornerRadius = gr; [gv setNeedsLayout]; }
                 break;
             }
             PACFreeUpdateBlur(vc);
-            // the outline (border) follows the free frame with the same corner radius as the glass
-            UIView *bd = objc_getAssociatedObject(vc.view, kPACBorderKey);
-            if (bd && bd.superview) {
-                CGRect br = host ? [host.superview convertRect:CGRectMake(host.frame.origin.x, host.frame.origin.y, gPACFreeFrame.size.width, gPACFreeFrame.size.height) toView:bd.superview]
-                                  : [v.superview convertRect:gPACFreeFrame toView:bd.superview];
-                [CATransaction begin];
-                [CATransaction setDisableActions:YES];
-                bd.frame = br;
-                bd.layer.cornerRadius = MIN(floor(kPACCell * 0.5), MIN(br.size.width, br.size.height) * 0.5);
-                [CATransaction commit];
-            }
             if (fabs(host.frame.size.width - cw) > 0.5 || fabs(host.frame.size.height - ch) > 0.5 || host.frame.origin.x != 0 || host.frame.origin.y != 0)
                 host.frame = CGRectMake(0, 0, cw, ch);
+        }
+    }
+    // outline + resize handle follow the free frame immediately (same radius as the glass, handle stays on the finger)
+    {
+        UIView *bd = objc_getAssociatedObject(vc.view, kPACBorderKey);
+        UIButton *rzb = objc_getAssociatedObject(vc.view, kPACResizeKey);
+        UIView *ref = bd.superview ?: rzb.superview;
+        if (ref && v.superview) {
+            CGRect br = [v.superview convertRect:gPACFreeFrame toView:ref];
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            if (bd && bd.superview) {
+                CGFloat ins = PACCLIQIsActive() ? 0.0 : 3.5;
+                bd.frame = CGRectInset(br, -ins, -ins);
+                bd.layer.cornerRadius = MIN(kPACCell * 0.5, MIN(gPACFreeFrame.size.width, gPACFreeFrame.size.height) * 0.5) * (br.size.width / MAX(1.0, gPACFreeFrame.size.width)) + ins;
+            }
+            if (rzb && rzb.superview) rzb.frame = CGRectMake(CGRectGetMaxX(br) - 42.0 + 2.0, CGRectGetMaxY(br) - 42.0 + 2.0, 42.0, 42.0);
+            [CATransaction commit];
         }
     }
     UIView *cv = v.superview;
