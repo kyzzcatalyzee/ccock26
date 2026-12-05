@@ -136,6 +136,8 @@ extern "C" CGRect PACCFreeGlassBounds(UIView *host) {
     return host.bounds;
 }
 
+static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h);
+
 void PACCFreeResizeApplyFrame(void) {
     UIView *v = gPACFreeView;
     if (!gPACFreeActive || !v) return;
@@ -143,6 +145,17 @@ void PACCFreeResizeApplyFrame(void) {
     UIViewController *vc = gPACFreeVC;
     if (!vc || !gPACFreeMid.length) return;
     int kind = PACCBigKind(gPACFreeMid);
+    if (!kind && PACCLIQGlassOn()) {
+        // the stock material (LGLiveBackdropView) must never show while the free frame is dragged: the glass is our own
+        NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:v];
+        NSUInteger seen = 0;
+        while (q.count && seen++ < 80) {
+            UIView *x = q.firstObject; [q removeObjectAtIndex:0];
+            NSString *cn = NSStringFromClass(x.class);
+            if ([cn hasPrefix:@"LGLive"] || [cn containsString:@"LGLiveBackdrop"]) { x.hidden = YES; x.alpha = 0.0; continue; }
+            [q addObjectsFromArray:x.subviews];
+        }
+    }
     if (!kind) {
         // content (icon / label) stays laid out at the candidate size, top-left; only the glass follows the finger
         static __weak UIView *sHostCache;
@@ -159,7 +172,7 @@ void PACCFreeResizeApplyFrame(void) {
                 CGRect gf = CGRectMake(0, 0, gPACFreeFrame.size.width, gPACFreeFrame.size.height);
                 if (!CGRectEqualToRect(gv.frame, gf)) { gv.autoresizingMask = UIViewAutoresizingNone; gv.frame = gf; }
                 // same corner radius as a normal module at every size (it was keeping a stale, much bigger radius -> round blob at 2x2)
-                CGFloat gr = MIN(kPACCell * 0.5, MIN(gf.size.width, gf.size.height) * 0.5);
+                CGFloat gr = MIN(PACRadiusForSize(gPACFreeCandW, gPACFreeCandH), MIN(gf.size.width, gf.size.height) * 0.5);
                 if (fabs([[gv valueForKey:@"glassCornerRadius"] doubleValue] - gr) > 0.1) { [gv setValue:@(gr) forKey:@"glassCornerRadius"]; gv.layer.cornerRadius = gr; [gv setNeedsLayout]; }
                 break;
             }
@@ -174,13 +187,15 @@ void PACCFreeResizeApplyFrame(void) {
         UIButton *rzb = objc_getAssociatedObject(vc.view, kPACResizeKey);
         UIView *ref = bd.superview ?: rzb.superview;
         if (ref && v.superview) {
-            CGRect br = [v.superview convertRect:gPACFreeFrame toView:ref];
+            CGRect raw = gPACFreeFrame;
+            raw = PACCSubRect(v.superview, v.superview.layer.sublayerTransform, raw);
+            CGRect br = [v.superview convertRect:raw toView:ref];
             [CATransaction begin];
             [CATransaction setDisableActions:YES];
             if (bd && bd.superview) {
                 CGFloat ins = PACCLIQIsActive() ? 0.0 : 3.5;
                 bd.frame = CGRectInset(br, -ins, -ins);
-                bd.layer.cornerRadius = MIN(kPACCell * 0.5, MIN(gPACFreeFrame.size.width, gPACFreeFrame.size.height) * 0.5) * (br.size.width / MAX(1.0, gPACFreeFrame.size.width)) + ins;
+                bd.layer.cornerRadius = MIN(PACRadiusForSize(gPACFreeCandW, gPACFreeCandH), MIN(gPACFreeFrame.size.width, gPACFreeFrame.size.height) * 0.5) * (br.size.width / MAX(1.0, gPACFreeFrame.size.width)) + ins;
             }
             if (rzb && rzb.superview) rzb.frame = CGRectMake(CGRectGetMaxX(br) - 42.0 + 2.0, CGRectGetMaxY(br) - 42.0 + 2.0, 42.0, 42.0);
             [CATransaction commit];
