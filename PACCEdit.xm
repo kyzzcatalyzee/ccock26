@@ -67,7 +67,7 @@ static const void *kPACPresKey     = &kPACPresKey;
 static __weak UIView *gPACFreeView = nil;
 static CGRect gPACFreeFrame;
 static BOOL gPACFreeActive = NO;
-static NSHashTable<UIView *> *gPACFreeBlurred = nil;
+static __weak UIView *gPACFreeBlurHost = nil;
 
 static __weak UIViewController *gPACFreeVC = nil;
 static NSString *gPACFreeMid = nil;
@@ -128,18 +128,11 @@ void PACCFreeResizeApplyFrame(void) {
             CGFloat ch = ((CGFloat)gPACFreeCandH * kPACStep - kPACgap);
             host.clipsToBounds = NO;
             host.layer.masksToBounds = NO;
-            // blur the module content (icon / label) while it is being resized, like iOS 26; the glass itself keeps its own backdrop
-            static NSHashTable<UIView *> *blurred;
-            if (!blurred) blurred = [NSHashTable weakObjectsHashTable];
-            Class cf = NSClassFromString(@"CAFilter");
-            for (UIView *sv in host.subviews) {
-                if ([NSStringFromClass(sv.class) isEqualToString:@"PACCLIQGlassView"] || [blurred containsObject:sv]) continue;
-                if (!cf || ![cf respondsToSelector:NSSelectorFromString(@"filterWithType:")]) break;
-                id bf = ((id (*)(id, SEL, NSString *))objc_msgSend)(cf, NSSelectorFromString(@"filterWithType:"), @"gaussianBlur");
-                @try { [bf setValue:@(5.0) forKey:@"inputRadius"]; [bf setValue:@YES forKey:@"inputNormalizeEdges"]; } @catch (__unused NSException *e) {}
-                sv.layer.filters = @[bf];
-                [blurred addObject:sv];
-                gPACFreeBlurred = blurred;
+            // blur: raise the blur of our own glass while resizing (a CAFilter blur on the content layers rendered black boxes)
+            if (gPACFreeBlurHost != host) {
+                if (gPACFreeBlurHost) PACCLIQSetFixedBlur(gPACFreeBlurHost, -1.0);
+                gPACFreeBlurHost = host;
+                PACCLIQSetFixedBlur(host, 14.0);
             }
             // the outline (border) follows the free frame with the same corner radius as the glass
             UIView *bd = objc_getAssociatedObject(vc.view, kPACBorderKey);
@@ -5965,8 +5958,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
                g.state == UIGestureRecognizerStateFailed) {
         CCUILayoutSize p = gPACPendingResizeSize;
         gPACFreeActive = NO;
-        for (UIView *bv in gPACFreeBlurred.allObjects) bv.layer.filters = nil;
-        [gPACFreeBlurred removeAllObjects];
+        if (gPACFreeBlurHost) { PACCLIQSetFixedBlur(gPACFreeBlurHost, -1.0); gPACFreeBlurHost = nil; }
         UIView *freeV = gPACFreeView; CGRect freeF = gPACFreeFrame;
         CGRect freeStart = [(NSValue *)objc_getAssociatedObject(g, kPACFreeStartKey) CGRectValue];
         gPACFreeView = nil; gPACFreeVC = nil; gPACFreeMid = nil;
@@ -7041,12 +7033,14 @@ static void PACApplyChrome(UIViewController *m, UIViewController *ov) {
     }
     [ov.view addSubview:border];
 
+    if (!(gPACFreeActive && gPACFreeVC == m)) {
     border.frame = CGRectInset(vis, -PACBorderInset(), -PACBorderInset());
     CGFloat anchorRadius = radius;
     if (anchorRadius < 1.0) {
         anchorRadius = MIN(CGRectGetWidth(vis), CGRectGetHeight(vis)) * 0.5;
     }
     border.layer.cornerRadius = anchorRadius + PACBorderInset();
+    }
     border.hidden = NO;
     if (borderIsNew) PACAnimateChromeEntry(border);
 

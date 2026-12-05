@@ -1678,6 +1678,16 @@ static void PACBigRadiusDump(UIView *card) {
 
 static BOOL PACBigApplyMaterial(UIView *card, UIView *fallback, CGFloat radius) {
     PACBigRadiusDump(card);
+    // 0.8.160: the LiquidAss LGLiveBackdropView is not used any more: hide it so our own PACCLIQ glass is the card material
+    if (PACCLIQGlassOn()) {
+        NSMutableArray<UIView *> *lq = [NSMutableArray arrayWithArray:card.subviews];
+        NSUInteger lseen = 0;
+        while (lq.count && lseen++ < 80) {
+            UIView *lv = lq.firstObject; [lq removeObjectAtIndex:0];
+            if ([NSStringFromClass(lv.class) isEqualToString:@"LGLiveBackdropView"]) { lv.hidden = YES; lv.alpha = 0.0; continue; }
+            [lq addObjectsFromArray:lv.subviews];
+        }
+    }
     if (!PACCLIQGlassOn()) { fallback.hidden = NO; return NO; }
     if (PACCLIQViewHasLG(card)) {
         UIView *own = [card viewWithTag:190002];
