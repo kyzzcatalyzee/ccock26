@@ -57,6 +57,8 @@ void PACCBigSnapSize(NSString *mid, NSInteger wantW, NSInteger wantH, NSUInteger
     *outW = bw; *outH = bh;
 }
 
+void PACCBigBlurView(UIView *v, CGFloat from, CGFloat to, CFTimeInterval dur, BOOL clearAtEnd) { PACBigAnimateBlur(v, from, to, dur, 0.0, clearAtEnd); }
+
 #pragma mark - MediaRemote and volume
 
 typedef void (*PACBigInfoFn)(dispatch_queue_t, void (^)(CFDictionaryRef));
@@ -695,6 +697,7 @@ static id PACBigMakeBlur(CGFloat r) {
     return f;
 }
 
+void PACCBigBlurView(UIView *v, CGFloat from, CGFloat to, CFTimeInterval dur, BOOL clearAtEnd);
 static void PACBigAnimateBlur(UIView *v, CGFloat from, CGFloat to, CFTimeInterval dur, CFTimeInterval delay, BOOL clearAtEnd) {
     if (!v) return;
     id f = PACBigMakeBlur(to);

@@ -125,6 +125,7 @@ BOOL PACCLIQViewHasLG(UIView *host);
 BOOL PACCLIQApplyGlass(UIView *host, CGFloat radius);
 BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius);
 void PACCLIQSetFixedBlur(UIView *host, CGFloat blur);
+void PACCBigBlurView(UIView *v, CGFloat from, CGFloat to, CFTimeInterval dur, BOOL clearAtEnd);
 void PACBigFixLGRadius(UIView *g, CGFloat r);
 void PACBigRefreshLG(UIView *root);
 #define kPACConnExtra 0.0

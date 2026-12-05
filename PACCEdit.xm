@@ -94,6 +94,7 @@ static void PACGhostDrop(void) {
     PACGhostRestoreNative();
 }
 
+static UIView *PACModuleButtonView(UIView *moduleView);
 static UIView *PACFreeGlassHost(UIView *root) {
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithArray:root.subviews];
     NSUInteger n = 0;
@@ -106,6 +107,7 @@ static UIView *PACFreeGlassHost(UIView *root) {
 }
 
 // PACCLIQ asks where its glass should be: the whole free frame while a free resize is running, else the host bounds
+extern "C" BOOL PACCFreeResizeActive(void) { return gPACFreeActive; }
 extern "C" CGRect PACCFreeGlassBounds(UIView *host) {
     if (gPACFreeActive && gPACFreeView && host && [host isDescendantOfView:gPACFreeView] && host != gPACFreeView) {
         return CGRectMake(0, 0, gPACFreeFrame.size.width, gPACFreeFrame.size.height);
@@ -128,16 +130,20 @@ void PACCFreeResizeApplyFrame(void) {
             CGFloat ch = ((CGFloat)gPACFreeCandH * kPACStep - kPACgap);
             host.clipsToBounds = NO;
             host.layer.masksToBounds = NO;
-            // blur: raise the blur of our own glass while resizing (a CAFilter blur on the content layers rendered black boxes)
-            if (gPACFreeBlurHost != host) {
-                if (gPACFreeBlurHost) PACCLIQSetFixedBlur(gPACFreeBlurHost, -1.0);
-                gPACFreeBlurHost = host;
-                PACCLIQSetFixedBlur(host, 14.0);
+            // blur the module content (icon / label) with the same animated gaussianBlur the Connectivity menu uses
+            {
+                UIView *cb = PACModuleButtonView(vc.view);
+                if (cb && gPACFreeBlurHost != cb) {
+                    if (gPACFreeBlurHost) PACCBigBlurView(gPACFreeBlurHost, 5.0, 0.0, 0.2, YES);
+                    gPACFreeBlurHost = cb;
+                    PACCBigBlurView(cb, 0.0, 5.0, 0.15, NO);
+                }
             }
             // the outline (border) follows the free frame with the same corner radius as the glass
             UIView *bd = objc_getAssociatedObject(vc.view, kPACBorderKey);
             if (bd && bd.superview) {
-                CGRect br = [v.superview convertRect:gPACFreeFrame toView:bd.superview];
+                CGRect br = host ? [host.superview convertRect:CGRectMake(host.frame.origin.x, host.frame.origin.y, gPACFreeFrame.size.width, gPACFreeFrame.size.height) toView:bd.superview]
+                                  : [v.superview convertRect:gPACFreeFrame toView:bd.superview];
                 [CATransaction begin];
                 [CATransaction setDisableActions:YES];
                 bd.frame = br;
@@ -5958,7 +5964,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
                g.state == UIGestureRecognizerStateFailed) {
         CCUILayoutSize p = gPACPendingResizeSize;
         gPACFreeActive = NO;
-        if (gPACFreeBlurHost) { PACCLIQSetFixedBlur(gPACFreeBlurHost, -1.0); gPACFreeBlurHost = nil; }
+        if (gPACFreeBlurHost) { PACCBigBlurView(gPACFreeBlurHost, 5.0, 0.0, 0.3, YES); gPACFreeBlurHost = nil; }
         UIView *freeV = gPACFreeView; CGRect freeF = gPACFreeFrame;
         CGRect freeStart = [(NSValue *)objc_getAssociatedObject(g, kPACFreeStartKey) CGRectValue];
         gPACFreeView = nil; gPACFreeVC = nil; gPACFreeMid = nil;

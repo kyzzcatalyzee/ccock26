@@ -24,6 +24,7 @@ extern "C" {
 #endif
 BOOL PACCLIQIsActive(void);
 CGRect PACCFreeGlassBounds(UIView *host);
+BOOL PACCFreeResizeActive(void);
 BOOL PACCLIQGlassOn(void);
 id PACCLIQBuildGlassFilter(void);
 #ifdef __cplusplus
@@ -337,6 +338,9 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
         sPACCLIQActiveFilterType = nil;
         return;
     }
+    // free resize: the glass size changes on every touch, which changed the filter type (radius step) and the layer scale every time
+    // and rebuilt the shader constantly (the lag). Keep the filter as it is until the resize ends.
+    if (PACCFreeResizeActive() && [self filterIsLive]) return;
 
     @try {
         [layer setValue:@NO  forKey:@"layerUsesCoreImageFilters"];
