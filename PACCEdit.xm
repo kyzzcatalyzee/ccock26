@@ -93,6 +93,25 @@ static void PACGhostDrop(void) {
     PACGhostRestoreNative();
 }
 
+static UIView *PACFreeGlassHost(UIView *root) {
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithArray:root.subviews];
+    NSUInteger n = 0;
+    while (q.count && n++ < 80) {
+        UIView *x = q.firstObject; [q removeObjectAtIndex:0];
+        if ([NSStringFromClass(x.class) isEqualToString:@"PACCLIQGlassView"]) return x.superview;
+        [q addObjectsFromArray:x.subviews];
+    }
+    return nil;
+}
+
+// PACCLIQ asks where its glass should be: the whole free frame while a free resize is running, else the host bounds
+extern "C" CGRect PACCFreeGlassBounds(UIView *host) {
+    if (gPACFreeActive && gPACFreeView && host && [host isDescendantOfView:gPACFreeView] && host != gPACFreeView) {
+        return CGRectMake(0, 0, gPACFreeFrame.size.width, gPACFreeFrame.size.height);
+    }
+    return host.bounds;
+}
+
 void PACCFreeResizeApplyFrame(void) {
     UIView *v = gPACFreeView;
     if (!gPACFreeActive || !v) return;
@@ -100,6 +119,18 @@ void PACCFreeResizeApplyFrame(void) {
     UIViewController *vc = gPACFreeVC;
     if (!vc || !gPACFreeMid.length) return;
     int kind = PACCBigKind(gPACFreeMid);
+    if (!kind) {
+        // content (icon / label) stays laid out at the candidate size, top-left; only the glass follows the finger
+        UIView *host = PACFreeGlassHost(v);
+        if (host) {
+            CGFloat cw = ((CGFloat)gPACFreeCandW * kPACStep - kPACgap) * PACSS();
+            CGFloat ch = ((CGFloat)gPACFreeCandH * kPACStep - kPACgap) * PACSS();
+            host.clipsToBounds = NO;
+            host.layer.masksToBounds = NO;
+            if (fabs(host.frame.size.width - cw) > 0.5 || fabs(host.frame.size.height - ch) > 0.5 || host.frame.origin.x != 0 || host.frame.origin.y != 0)
+                host.frame = CGRectMake(0, 0, cw, ch);
+        }
+    }
     UIView *cv = v.superview;
     if (kind && cv && PACGhostBigSize(kind, gPACFreeCandW, gPACFreeCandH)) {
         UIView *g = gPACGhost;
@@ -1398,6 +1429,15 @@ static void PACFixGlassRadius(UIView *g) {
         return;
     }
     CGFloat r = MIN(floor(kPACCell * 0.5), MIN(gs.width, gs.height) * 0.5);
+    // 0.8.160: every module uses our own PACCLIQ glass instead of the LiquidAss LGLiveBackdropView: it follows the frame live (free resize)
+    // and has no stale radius step. The LG view is only hidden, never removed.
+    if (!panel && PACCLIQGlassOn() && g.superview &&
+        fabs(g.frame.origin.x) < 2.0 && fabs(g.frame.origin.y) < 2.0 &&
+        fabs(g.frame.size.width - g.superview.bounds.size.width) < 3.0 && fabs(g.frame.size.height - g.superview.bounds.size.height) < 3.0) {
+        if (!g.hidden) g.hidden = YES;
+        PACCLIQApplyGlassOwn(g.superview, r);
+        return;
+    }
     BOOL changed = fabs(g.layer.cornerRadius - r) > 0.5;
     if (changed) g.layer.cornerRadius = r;
     @try {
@@ -5869,6 +5909,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
                g.state == UIGestureRecognizerStateFailed) {
         CCUILayoutSize p = gPACPendingResizeSize;
         gPACFreeActive = NO;
+        UIView *freeV = gPACFreeView; CGRect freeF = gPACFreeFrame;
         gPACFreeView = nil; gPACFreeVC = nil; gPACFreeMid = nil;
         gPACPendingResizeID = nil;
         gPACPendingResizeSize = (CCUILayoutSize){0, 0};
@@ -5911,8 +5952,19 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
             }
         }
         objc_setAssociatedObject(g, kPACStartSzKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(g, kPACFreeStartKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [self relayout:ov];
         PACSettleEditLayout(ov);
+        // 0.8.160: after a free resize glide from where the finger left the frame to the snapped size
+        if (freeV && freeV.superview && !CGRectIsEmpty(freeF)) {
+            CGRect fin = freeV.frame;
+            if (!CGRectEqualToRect(fin, freeF)) {
+                freeV.frame = freeF;
+                [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.0
+                                    options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
+                                 animations:^{ freeV.frame = fin; [freeV layoutIfNeeded]; } completion:nil];
+            }
+        }
         NSUInteger epochAtResizeEnd = gPACEditEpoch;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{

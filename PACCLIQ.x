@@ -23,6 +23,7 @@ static BOOL      sPACCLIQLoggedProbe = NO;
 extern "C" {
 #endif
 BOOL PACCLIQIsActive(void);
+CGRect PACCFreeGlassBounds(UIView *host);
 BOOL PACCLIQGlassOn(void);
 id PACCLIQBuildGlassFilter(void);
 #ifdef __cplusplus
@@ -604,7 +605,11 @@ static PACCLIQGlassView *PACCLIQInstallGlass(UIView *host, CGFloat radius) {
         [host insertSubview:glass atIndex:0];
     }
     glass.hidden = NO;
-    glass.frame = host.bounds;
+    {
+        CGRect gb = PACCFreeGlassBounds(host);
+        if (!CGRectEqualToRect(glass.frame, gb)) { glass.autoresizingMask = UIViewAutoresizingNone; glass.frame = gb; }
+        else if (CGRectEqualToRect(gb, host.bounds)) glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    }
     glass.glassCornerRadius = radius;
     if (![glass filterIsLive]) [glass forceReapply];
     [host sendSubviewToBack:glass];
@@ -692,6 +697,21 @@ static void PACCLIQRemoveAllGlass(void) {
     }
 
     PACCLIQGlassView *glass = PACCLIQInstallGlass(self, self.layer.cornerRadius);
+    {   // 0.8.160 diagnostics: expanded Music glass shape (uneven corners) and flicker on play; logged only when something changes
+        static NSString *lastSig;
+        NSMutableString *ch = [NSMutableString string];
+        int lv = 0;
+        for (UIView *a = (UIView *)self; a && lv < 6; a = a.superview, lv++) {
+            [ch appendFormat:@" | %@ %.0fx%.0f r%.1f m%d t%d", NSStringFromClass(a.class), a.bounds.size.width, a.bounds.size.height,
+                a.layer.cornerRadius, a.layer.masksToBounds, (int)a.transform.a];
+        }
+        NSString *sig = [NSString stringWithFormat:@"%@ glass=%d ownR=%.1f live=%d lg=%d", ch, glass != nil,
+            glass ? glass.glassCornerRadius : -1.0, glass ? (int)[glass filterIsLive] : -1, (int)PACCLIQModuleHasLG(self)];
+        if (![sig isEqualToString:lastSig]) {
+            lastSig = sig;
+            PACCLIQLog("mediaplayer layout%s", sig.UTF8String);
+        }
+    }
     if (!glass) {
         if (PACCLIQModuleHasLG(self)) {
             @try { UIView *blur = [self valueForKey:@"blurView"]; if ([blur isKindOfClass:UIView.class]) blur.hidden = YES; } @catch (...) {}
