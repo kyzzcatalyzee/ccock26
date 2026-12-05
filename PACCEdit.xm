@@ -95,6 +95,25 @@ static void PACGhostDrop(void) {
 }
 
 static UIView *PACModuleButtonView(UIView *moduleView);
+static BOOL gPACFreeBlurOn = NO;
+// blur the module content only while the dragged frame is between sizes; it is gone as soon as the frame is exactly a valid size (2x1, 2x2 ...)
+static void PACFreeUpdateBlur(UIViewController *vc) {
+    UIView *cb = PACModuleButtonView(vc.view);
+    if (!cb) return;
+    CGFloat cw = ((CGFloat)gPACFreeCandW * kPACStep - kPACgap);
+    CGFloat ch = ((CGFloat)gPACFreeCandH * kPACStep - kPACgap);
+    CGFloat d = MAX(fabs(gPACFreeFrame.size.width - cw), fabs(gPACFreeFrame.size.height - ch));
+    BOOL want = gPACFreeBlurOn ? (d > 3.0) : (d > 8.0);
+    if (want == gPACFreeBlurOn && gPACFreeBlurHost == cb) return;
+    if (gPACFreeBlurHost && gPACFreeBlurHost != cb) PACCBigBlurView(gPACFreeBlurHost, 5.0, 0.0, 0.1, YES);
+    gPACFreeBlurHost = cb;
+    if (want != gPACFreeBlurOn) {
+        if (want) PACCBigBlurView(cb, 0.0, 5.0, 0.12, NO);
+        else PACCBigBlurView(cb, 5.0, 0.0, 0.12, NO);
+        gPACFreeBlurOn = want;
+    }
+}
+
 static UIView *PACFreeGlassHost(UIView *root) {
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithArray:root.subviews];
     NSUInteger n = 0;
@@ -124,21 +143,15 @@ void PACCFreeResizeApplyFrame(void) {
     int kind = PACCBigKind(gPACFreeMid);
     if (!kind) {
         // content (icon / label) stays laid out at the candidate size, top-left; only the glass follows the finger
-        UIView *host = PACFreeGlassHost(v);
+        static __weak UIView *sHostCache;
+        UIView *host = sHostCache;
+        if (!host || ![host isDescendantOfView:v]) { host = PACFreeGlassHost(v); sHostCache = host; }
         if (host) {
             CGFloat cw = ((CGFloat)gPACFreeCandW * kPACStep - kPACgap);
             CGFloat ch = ((CGFloat)gPACFreeCandH * kPACStep - kPACgap);
             host.clipsToBounds = NO;
             host.layer.masksToBounds = NO;
-            // blur the module content (icon / label) with the same animated gaussianBlur the Connectivity menu uses
-            {
-                UIView *cb = PACModuleButtonView(vc.view);
-                if (cb && gPACFreeBlurHost != cb) {
-                    if (gPACFreeBlurHost) PACCBigBlurView(gPACFreeBlurHost, 5.0, 0.0, 0.2, YES);
-                    gPACFreeBlurHost = cb;
-                    PACCBigBlurView(cb, 0.0, 5.0, 0.15, NO);
-                }
-            }
+            PACFreeUpdateBlur(vc);
             // the outline (border) follows the free frame with the same corner radius as the glass
             UIView *bd = objc_getAssociatedObject(vc.view, kPACBorderKey);
             if (bd && bd.superview) {
@@ -5932,13 +5945,24 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
             gPACFreeFrame = CGRectMake(f0.origin.x, f0.origin.y, nw, nh);
             gPACFreeCandW = next.width; gPACFreeCandH = next.height;
             gPACFreeActive = YES;
-            [gPACFreeView.layer removeAllAnimations];
+            if (gPACFreeView.layer.animationKeys.count) [gPACFreeView.layer removeAllAnimations];
             PACCFreeResizeApplyFrame();
         }
         if (next.width != gPACPendingResizeSize.width ||
             next.height != gPACPendingResizeSize.height) {
             gPACPendingResizeSize = next;
-
+            // 0.8.160: the grid reflow (arrangement, glass hold, spring relayout, ghost) is heavy and the dragged frame already follows the
+            // finger, so it is debounced: it only runs once the candidate size has stayed the same for a moment (and at release via commit).
+            static NSUInteger sResizeToken = 0;
+            NSUInteger tok = ++sResizeToken;
+            NSString *midC = [mid copy];
+            CCUILayoutSize nextC = next;
+            __weak typeof(self) wself = self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.09 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                typeof(self) self = wself;   // shadow for the moved body
+                if (!self || tok != sResizeToken || !gPACPendingResizeID || ![gPACPendingResizeID isEqualToString:midC]) return;
+                if (gPACPendingResizeSize.width != nextC.width || gPACPendingResizeSize.height != nextC.height) return;
+                CCUILayoutSize next = nextC; NSString *mid = midC;
             NSArray<NSNumber *> *cur = PACGetOrigin(mid);
             if (cur.count >= 2) {
                 NSUInteger cCol = cur[0].unsignedIntegerValue;
@@ -5957,6 +5981,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
             else [self relayout:ov];
             PACSettleEditLayout(ov);
             PACGhostPreview(ov, mid, next.width, next.height);
+            });
         }
 
     } else if (g.state == UIGestureRecognizerStateEnded ||
@@ -5964,7 +5989,8 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
                g.state == UIGestureRecognizerStateFailed) {
         CCUILayoutSize p = gPACPendingResizeSize;
         gPACFreeActive = NO;
-        if (gPACFreeBlurHost) { PACCBigBlurView(gPACFreeBlurHost, 5.0, 0.0, 0.3, YES); gPACFreeBlurHost = nil; }
+        if (gPACFreeBlurHost) { if (gPACFreeBlurOn) PACCBigBlurView(gPACFreeBlurHost, 5.0, 0.0, 0.2, YES); else PACCBigBlurView(gPACFreeBlurHost, 0.0, 0.0, 0.01, YES); gPACFreeBlurHost = nil; }
+        gPACFreeBlurOn = NO;
         UIView *freeV = gPACFreeView; CGRect freeF = gPACFreeFrame;
         CGRect freeStart = [(NSValue *)objc_getAssociatedObject(g, kPACFreeStartKey) CGRectValue];
         gPACFreeView = nil; gPACFreeVC = nil; gPACFreeMid = nil;
