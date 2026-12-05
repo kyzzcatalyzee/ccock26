@@ -57,8 +57,6 @@ void PACCBigSnapSize(NSString *mid, NSInteger wantW, NSInteger wantH, NSUInteger
     *outW = bw; *outH = bh;
 }
 
-void PACCBigBlurView(UIView *v, CGFloat from, CGFloat to, CFTimeInterval dur, BOOL clearAtEnd) { PACBigAnimateBlur(v, from, to, dur, 0.0, clearAtEnd); }
-
 #pragma mark - MediaRemote and volume
 
 typedef void (*PACBigInfoFn)(dispatch_queue_t, void (^)(CFDictionaryRef));
@@ -716,6 +714,8 @@ static void PACBigAnimateBlur(UIView *v, CGFloat from, CGFloat to, CFTimeInterva
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((delay + dur + 0.05) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ wv.layer.filters = nil; });
     }
 }
+
+void PACCBigBlurView(UIView *v, CGFloat from, CGFloat to, CFTimeInterval dur, BOOL clearAtEnd) { PACBigAnimateBlur(v, from, to, dur, 0.0, clearAtEnd); }
 
 static CGPathRef PACBigBlobPath(CGSize sz, CGFloat tl, CGFloat tr, CGFloat br, CGFloat bl) {
     CGFloat w = sz.width, h = sz.height;
