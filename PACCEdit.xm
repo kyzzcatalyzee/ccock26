@@ -67,6 +67,7 @@ static const void *kPACPresKey     = &kPACPresKey;
 static __weak UIView *gPACFreeView = nil;
 static CGRect gPACFreeFrame;
 static BOOL gPACFreeActive = NO;
+static NSHashTable<UIView *> *gPACFreeBlurred = nil;
 
 static __weak UIViewController *gPACFreeVC = nil;
 static NSString *gPACFreeMid = nil;
@@ -123,10 +124,33 @@ void PACCFreeResizeApplyFrame(void) {
         // content (icon / label) stays laid out at the candidate size, top-left; only the glass follows the finger
         UIView *host = PACFreeGlassHost(v);
         if (host) {
-            CGFloat cw = ((CGFloat)gPACFreeCandW * kPACStep - kPACgap) * PACSS();
-            CGFloat ch = ((CGFloat)gPACFreeCandH * kPACStep - kPACgap) * PACSS();
+            CGFloat cw = ((CGFloat)gPACFreeCandW * kPACStep - kPACgap);
+            CGFloat ch = ((CGFloat)gPACFreeCandH * kPACStep - kPACgap);
             host.clipsToBounds = NO;
             host.layer.masksToBounds = NO;
+            // blur the module content (icon / label) while it is being resized, like iOS 26; the glass itself keeps its own backdrop
+            static NSHashTable<UIView *> *blurred;
+            if (!blurred) blurred = [NSHashTable weakObjectsHashTable];
+            Class cf = NSClassFromString(@"CAFilter");
+            for (UIView *sv in host.subviews) {
+                if ([NSStringFromClass(sv.class) isEqualToString:@"PACCLIQGlassView"] || [blurred containsObject:sv]) continue;
+                if (!cf || ![cf respondsToSelector:NSSelectorFromString(@"filterWithType:")]) break;
+                id bf = ((id (*)(id, SEL, NSString *))objc_msgSend)(cf, NSSelectorFromString(@"filterWithType:"), @"gaussianBlur");
+                @try { [bf setValue:@(5.0) forKey:@"inputRadius"]; [bf setValue:@YES forKey:@"inputNormalizeEdges"]; } @catch (__unused NSException *e) {}
+                sv.layer.filters = @[bf];
+                [blurred addObject:sv];
+                gPACFreeBlurred = blurred;
+            }
+            // the outline (border) follows the free frame with the same corner radius as the glass
+            UIView *bd = objc_getAssociatedObject(vc.view, kPACBorderKey);
+            if (bd && bd.superview) {
+                CGRect br = [v.superview convertRect:gPACFreeFrame toView:bd.superview];
+                [CATransaction begin];
+                [CATransaction setDisableActions:YES];
+                bd.frame = br;
+                bd.layer.cornerRadius = MIN(floor(kPACCell * 0.5), MIN(br.size.width, br.size.height) * 0.5);
+                [CATransaction commit];
+            }
             if (fabs(host.frame.size.width - cw) > 0.5 || fabs(host.frame.size.height - ch) > 0.5 || host.frame.origin.x != 0 || host.frame.origin.y != 0)
                 host.frame = CGRectMake(0, 0, cw, ch);
         }
@@ -1435,7 +1459,8 @@ static void PACFixGlassRadius(UIView *g) {
         fabs(g.frame.origin.x) < 2.0 && fabs(g.frame.origin.y) < 2.0 &&
         fabs(g.frame.size.width - g.superview.bounds.size.width) < 3.0 && fabs(g.frame.size.height - g.superview.bounds.size.height) < 3.0) {
         BOOL live = PACCLIQApplyGlassOwn(g.superview, r);
-        if (live && !g.hidden) g.hidden = YES;
+        if (!g.hidden) g.hidden = YES;
+        if (g.alpha > 0.01) g.alpha = 0.0;
         {
             static NSMutableSet<NSString *> *seen;
             if (!seen) seen = [NSMutableSet set];
@@ -5890,7 +5915,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         if (fsv && gPACFreeView && gPACFreeView.superview) {
             CGRect f0 = fsv.CGRectValue;
             UIView *fcv = gPACFreeView.superview;
-            CGFloat minS = kPACCell * PACSS();
+            CGFloat minS = kPACCell;
             CGFloat maxW = MAX(minS, CGRectGetWidth(fcv.bounds) - CGRectGetMinX(f0));
             // the free frame cannot grow past the biggest size this module may have (a 1x1 module stops at 2x2)
             NSUInteger capW = 4, capH = 4;
@@ -5900,10 +5925,11 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
                 if (!cb) cb = PACKnownBaseSize(mid);
                 if (cb.count >= 2 && cb[0].unsignedIntegerValue == 1 && cb[1].unsignedIntegerValue == 1) { capW = 2; capH = 2; }
             }
-            CGFloat capWpx = ((CGFloat)capW * kPACStep - kPACgap) * PACSS();
-            CGFloat capHpx = ((CGFloat)capH * kPACStep - kPACgap) * PACSS();
-            CGFloat nw = MAX(minS, MIN(MIN(maxW, capWpx), CGRectGetWidth(f0) + t.x));
-            CGFloat nh = MAX(minS, MIN(capHpx, CGRectGetHeight(f0) + t.y));
+            CGFloat capWpx = ((CGFloat)capW * kPACStep - kPACgap);
+            CGFloat capHpx = ((CGFloat)capH * kPACStep - kPACgap);
+            CGFloat ssc = MAX(0.5, (CGFloat)PACSS());
+            CGFloat nw = MAX(minS, MIN(MIN(maxW, capWpx), CGRectGetWidth(f0) + t.x / ssc));
+            CGFloat nh = MAX(minS, MIN(capHpx, CGRectGetHeight(f0) + t.y / ssc));
             gPACFreeFrame = CGRectMake(f0.origin.x, f0.origin.y, nw, nh);
             gPACFreeCandW = next.width; gPACFreeCandH = next.height;
             gPACFreeActive = YES;
@@ -5939,6 +5965,8 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
                g.state == UIGestureRecognizerStateFailed) {
         CCUILayoutSize p = gPACPendingResizeSize;
         gPACFreeActive = NO;
+        for (UIView *bv in gPACFreeBlurred.allObjects) bv.layer.filters = nil;
+        [gPACFreeBlurred removeAllObjects];
         UIView *freeV = gPACFreeView; CGRect freeF = gPACFreeFrame;
         CGRect freeStart = [(NSValue *)objc_getAssociatedObject(g, kPACFreeStartKey) CGRectValue];
         gPACFreeView = nil; gPACFreeVC = nil; gPACFreeMid = nil;
@@ -5992,7 +6020,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
             if (CGRectEqualToRect(fin, freeF) && p.width && p.height && !CGRectIsEmpty(freeStart)) {
                 // layout did not move the module back: snap to the candidate size at the original origin
                 fin = CGRectMake(freeStart.origin.x, freeStart.origin.y,
-                                 ((CGFloat)p.width * kPACStep - kPACgap) * PACSS(), ((CGFloat)p.height * kPACStep - kPACgap) * PACSS());
+                                 ((CGFloat)p.width * kPACStep - kPACgap), ((CGFloat)p.height * kPACStep - kPACgap));
             }
             if (!CGRectEqualToRect(fin, freeF)) {
                 freeV.frame = freeF;
@@ -7790,7 +7818,14 @@ static UIView *PACCFindStatusBarView(UIView *root) {
     %orig;
     UIView *glyphSelf = (UIView *)(id)self;
     NSString *glyphMid2 = objc_getAssociatedObject(glyphSelf, kPACCC18MidKey);
-    if (glyphMid2.length && glyphSelf.bounds.size.height <= kPACCell * 1.2) PACApplyCC18Glyph(glyphSelf, glyphMid2, NO);
+    if (glyphMid2.length) {
+        if (glyphSelf.bounds.size.height <= kPACCell * 1.2) PACApplyCC18Glyph(glyphSelf, glyphMid2, NO);
+        else if ([glyphSelf viewWithTag:9101] || [glyphSelf viewWithTag:9102]) {
+            // bigger sizes (2x2 ...): the stock layout brings the stock glyph back (centred) - keep it hidden while our CC18 icon is there
+            for (UIView *sg in PACCompactGlyphHosts(glyphSelf)) if (sg.alpha > 0.01) sg.alpha = 0.0;
+            PACCC18HideExtraGlyphs(glyphSelf, YES);
+        }
+    }
     BOOL landscape = PACIsLandscape();
     UIResponder *r = (UIResponder *)(id)self;
     UIViewController *module = nil;
