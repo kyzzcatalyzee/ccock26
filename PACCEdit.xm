@@ -1431,10 +1431,18 @@ static void PACFixGlassRadius(UIView *g) {
     CGFloat r = MIN(floor(kPACCell * 0.5), MIN(gs.width, gs.height) * 0.5);
     // 0.8.160: every module uses our own PACCLIQ glass instead of the LiquidAss LGLiveBackdropView: it follows the frame live (free resize)
     // and has no stale radius step. The LG view is only hidden, never removed.
-    if (!panel && PACCLIQGlassOn() && g.superview) {
-        if (!g.hidden) g.hidden = YES;
-        if (g.alpha > 0.01) g.alpha = 0.0;
-        PACCLIQApplyGlassOwn(g.superview, r);
+    if (!panel && PACCLIQGlassOn() && g.superview &&
+        fabs(g.frame.origin.x) < 2.0 && fabs(g.frame.origin.y) < 2.0 &&
+        fabs(g.frame.size.width - g.superview.bounds.size.width) < 3.0 && fabs(g.frame.size.height - g.superview.bounds.size.height) < 3.0) {
+        BOOL live = PACCLIQApplyGlassOwn(g.superview, r);
+        if (live && !g.hidden) g.hidden = YES;
+        {
+            static NSMutableSet<NSString *> *seen;
+            if (!seen) seen = [NSMutableSet set];
+            NSString *ln = [NSString stringWithFormat:@"glass own live=%d lgHidden=%d g=%@ host=%@(%@) module=%@ free=%d", (int)live, (int)g.hidden, NSStringFromCGRect(g.frame),
+                            NSStringFromClass(g.superview.class), NSStringFromCGSize(g.superview.bounds.size), NSStringFromCGSize(module.bounds.size), (int)gPACFreeActive];
+            if (![seen containsObject:ln] && seen.count < 60) { [seen addObject:ln]; PACCSizeLog(ln); }
+        }
         return;
     }
     BOOL changed = fabs(g.layer.cornerRadius - r) > 0.5;
@@ -4803,9 +4811,15 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
     if (g.view != ov.view) return YES;
     if ([g isKindOfClass:UILongPressGestureRecognizer.class]) {
         UIView *v = touch.view;
+        {
+            NSMutableString *ch = [NSMutableString string];
+            int n = 0;
+            for (UIView *a = touch.view; a && n < 10; a = a.superview, n++) [ch appendFormat:@"%@ > ", NSStringFromClass(a.class)];
+            PACCSizeLog([NSString stringWithFormat:@"hold touch chain %@ edit=%d", ch, (int)gEditModeActive]);
+        }
         while (v) {
             for (UIViewController *m in ModuleControllers(ov)) {
-                if (m.view == v) return NO;
+                if (m.view == v) { PACCSizeLog([NSString stringWithFormat:@"hold blocked by module %@", PACMid(m)]); return NO; }
             }
             if (v == ov.view) break;
             v = v.superview;
@@ -4816,6 +4830,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
 
 - (void)bgHold:(UILongPressGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateBegan) return;
+    PACCSizeLog([NSString stringWithFormat:@"bgHold began allowed=%d edit=%d shield=%d", (int)PACEditAllowed(), (int)gEditModeActive, (int)([OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController).view viewWithTag:kPACShieldTag] != nil)]);
     if (!PACEditAllowed()) return;
     PACRefreshGridConstants();
     UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
@@ -4828,7 +4843,9 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
     }
 
     CGPoint lp = [g locationInView:ov.view];
-    if (PACModuleAtPoint(lp, ov)) return;
+    UIViewController *hitM = PACModuleAtPoint(lp, ov);
+    PACCSizeLog([NSString stringWithFormat:@"bgHold at %@ module=%@", NSStringFromCGPoint(lp), hitM ? PACMid(hitM) : @"none"]);
+    if (hitM) return;
     [self enterEditOverlay:ov];
 }
 
@@ -5875,8 +5892,18 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
             UIView *fcv = gPACFreeView.superview;
             CGFloat minS = kPACCell * PACSS();
             CGFloat maxW = MAX(minS, CGRectGetWidth(fcv.bounds) - CGRectGetMinX(f0));
-            CGFloat nw = MAX(minS, MIN(maxW, CGRectGetWidth(f0) + t.x));
-            CGFloat nh = MAX(minS, CGRectGetHeight(f0) + t.y);
+            // the free frame cannot grow past the biggest size this module may have (a 1x1 module stops at 2x2)
+            NSUInteger capW = 4, capH = 4;
+            if (PACCBigKind(mid)) { capW = 4; capH = 8; }
+            else {
+                NSArray<NSNumber *> *cb = gEditBaseSizes[mid];
+                if (!cb) cb = PACKnownBaseSize(mid);
+                if (cb.count >= 2 && cb[0].unsignedIntegerValue == 1 && cb[1].unsignedIntegerValue == 1) { capW = 2; capH = 2; }
+            }
+            CGFloat capWpx = ((CGFloat)capW * kPACStep - kPACgap) * PACSS();
+            CGFloat capHpx = ((CGFloat)capH * kPACStep - kPACgap) * PACSS();
+            CGFloat nw = MAX(minS, MIN(MIN(maxW, capWpx), CGRectGetWidth(f0) + t.x));
+            CGFloat nh = MAX(minS, MIN(capHpx, CGRectGetHeight(f0) + t.y));
             gPACFreeFrame = CGRectMake(f0.origin.x, f0.origin.y, nw, nh);
             gPACFreeCandW = next.width; gPACFreeCandH = next.height;
             gPACFreeActive = YES;
