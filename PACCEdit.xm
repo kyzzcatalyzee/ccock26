@@ -96,6 +96,8 @@ static void PACGhostDrop(void) {
 
 static UIView *PACModuleButtonView(UIView *moduleView);
 static BOOL gPACFreeBlurOn = NO;
+static __weak UIView *gPACFreeMV = nil;
+static UIViewAutoresizing gPACFreeMVMask = 0;
 // blur the module content only while the dragged frame is between sizes; it is gone as soon as the frame is exactly a valid size (2x1, 2x2 ...)
 static void PACFreeUpdateBlur(UIViewController *vc) {
     UIView *cb = PACModuleButtonView(vc.view);
@@ -151,6 +153,13 @@ void PACCFreeResizeApplyFrame(void) {
             CGFloat ch = ((CGFloat)gPACFreeCandH * kPACStep - kPACgap);
             host.clipsToBounds = NO;
             host.layer.masksToBounds = NO;
+            // move only the glass per touch (no layout cascade through the module content): its frame is the whole free frame
+            for (UIView *gv in host.subviews) {
+                if (![NSStringFromClass(gv.class) isEqualToString:@"PACCLIQGlassView"]) continue;
+                CGRect gf = CGRectMake(0, 0, gPACFreeFrame.size.width, gPACFreeFrame.size.height);
+                if (!CGRectEqualToRect(gv.frame, gf)) { gv.autoresizingMask = UIViewAutoresizingNone; gv.frame = gf; }
+                break;
+            }
             PACFreeUpdateBlur(vc);
             // the outline (border) follows the free frame with the same corner radius as the glass
             UIView *bd = objc_getAssociatedObject(vc.view, kPACBorderKey);
@@ -1453,6 +1462,14 @@ static void PACFixGlassRadius(UIView *g) {
         if ([n isEqualToString:@"CCUIContentModuleContainerView"]) { module = a; break; }
     }
     CGSize gs = g.bounds.size;
+    {
+        // diagnostics: every distinct LiquidAss glass view seen under a module (why is the stock LG still there / why is no own glass made)
+        static NSMutableSet<NSString *> *seenLG;
+        if (!seenLG) seenLG = [NSMutableSet set];
+        NSString *ls = [NSString stringWithFormat:@"glass seen g=%@ r=%.1f hidden=%d alpha=%.2f host=%@ hostB=%@ module=%@ chain=%@", NSStringFromCGRect(g.frame), g.layer.cornerRadius, (int)g.hidden, g.alpha,
+                        NSStringFromClass(g.superview.class), NSStringFromCGSize(g.superview.bounds.size), module ? NSStringFromCGSize(module.bounds.size) : @"-", chain];
+        if (![seenLG containsObject:ls] && seenLG.count < 40) { [seenLG addObject:ls]; PACCSizeLog(ls); }
+    }
     BOOL wide = gs.width > 200 && g.layer.cornerRadius > 50;
     static int skipLogged = 0, skipLogged2 = 0;
     BOOL panel = !module && g.superview && [NSStringFromClass(g.superview.class) hasPrefix:@"CCUIContentModuleContentContainer"]
@@ -5907,6 +5924,9 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
             for (int up = 0; fvw.superview && fvw.superview != colv && up < 6; up++) fvw = fvw.superview;
             if (fvw.superview != colv) fvw = fm.view;
             gPACFreeVC = fm; gPACFreeView = fvw; gPACFreeMid = [mid copy];
+            // the controller view must not follow the wrapper while it is dragged (it would relayout the whole module content on every touch)
+            gPACFreeMV = fm.view; gPACFreeMVMask = fm.view.autoresizingMask;
+            if (fm.view != fvw) fm.view.autoresizingMask = UIViewAutoresizingNone;
             gPACFreeFrame = fvw.frame;
             gPACFreeCandW = sw; gPACFreeCandH = sh;
             objc_setAssociatedObject(g, kPACFreeStartKey, [NSValue valueWithCGRect:fvw.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -5991,6 +6011,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         gPACFreeActive = NO;
         if (gPACFreeBlurHost) { if (gPACFreeBlurOn) PACCBigBlurView(gPACFreeBlurHost, 5.0, 0.0, 0.2, YES); else PACCBigBlurView(gPACFreeBlurHost, 0.0, 0.0, 0.01, YES); gPACFreeBlurHost = nil; }
         gPACFreeBlurOn = NO;
+        if (gPACFreeMV) { gPACFreeMV.autoresizingMask = gPACFreeMVMask; gPACFreeMV = nil; }
         UIView *freeV = gPACFreeView; CGRect freeF = gPACFreeFrame;
         CGRect freeStart = [(NSValue *)objc_getAssociatedObject(g, kPACFreeStartKey) CGRectValue];
         gPACFreeView = nil; gPACFreeVC = nil; gPACFreeMid = nil;
