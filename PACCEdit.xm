@@ -277,6 +277,7 @@ static id PACSettingsProvider(void);
 static NSArray<NSString *> *PACProviderOrderedIdentifiers(void);
 static UIView *PACModuleButtonView(UIView *moduleView);
 static NSArray<UIView *> *PACCompactGlyphHosts(UIView *view);
+static void PACEnforceCC18Glyph(UIViewController *m);
 static void PACLayoutModuleIcon(UIViewController *m);
 static void PACRestoreModuleIcon(UIViewController *m);
 static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h);
@@ -1431,6 +1432,7 @@ static void PACLGRefilterIfNeeded(UIView *g) {
 }
 
 void PACBigFixLGRadius(UIView *g, CGFloat r) {
+    if (PACCLIQGlassOn()) { if (!g.hidden) g.hidden = YES; if (g.alpha > 0.01) g.alpha = 0.0; return; }
     BOOL changed = fabs(g.layer.cornerRadius - r) > 0.5;
     if (changed) g.layer.cornerRadius = r;
     @try {
@@ -1486,6 +1488,7 @@ static void PACFixGlassRadius(UIView *g) {
         [chain appendFormat:@"%@ > ", n];
         if ([n isEqualToString:@"CCUIContentModuleContainerView"]) { module = a; break; }
     }
+    if (module && PACCLIQGlassOn()) { if (!g.hidden) g.hidden = YES; if (g.alpha > 0.01) g.alpha = 0.0; }
     CGSize gs = g.bounds.size;
     {
         // diagnostics: every distinct LiquidAss glass view seen under a module (why is the stock LG still there / why is no own glass made)
@@ -6037,6 +6040,12 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         if (gPACFreeBlurHost) { if (gPACFreeBlurOn) PACCBigBlurView(gPACFreeBlurHost, 5.0, 0.0, 0.2, YES); else PACCBigBlurView(gPACFreeBlurHost, 0.0, 0.0, 0.01, YES); gPACFreeBlurHost = nil; }
         gPACFreeBlurOn = NO;
         if (gPACFreeMV) { gPACFreeMV.autoresizingMask = gPACFreeMVMask; gPACFreeMV = nil; }
+        {
+            UIViewController *endVC = gPACFreeVC;
+            for (int k = 0; k < 12; k++) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.05 + 0.12 * k) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ PACEnforceCC18Glyph(endVC); });
+            }
+        }
         UIView *freeV = gPACFreeView; CGRect freeF = gPACFreeFrame;
         CGRect freeStart = [(NSValue *)objc_getAssociatedObject(g, kPACFreeStartKey) CGRectValue];
         gPACFreeView = nil; gPACFreeVC = nil; gPACFreeMid = nil;
@@ -6609,6 +6618,19 @@ static void PACCC18HideExtraGlyphs(UIView *buttonView, BOOL hide) {
             if (![hid containsObject:v]) [hid addObject:v];
         }
     }
+}
+
+// 0.8.160: the stock glyph comes back (centred) after a resize / relayout at 2x2 and bigger; keep it hidden while our CC18 icon exists
+static void PACEnforceCC18Glyph(UIViewController *m) {
+    if (!m) return;
+    UIView *bv = PACModuleButtonView(m.view);
+    if (!bv) return;
+    NSString *gm = objc_getAssociatedObject(bv, kPACCC18MidKey);
+    if (!gm.length) return;
+    if (bv.bounds.size.height <= kPACCell * 1.2) return;
+    if (![bv viewWithTag:9101] && ![bv viewWithTag:9102]) return;
+    for (UIView *sg in PACCompactGlyphHosts(bv)) if (sg.alpha > 0.01) sg.alpha = 0.0;
+    PACCC18HideExtraGlyphs(bv, YES);
 }
 
 static void PACCC18SetState(UIView *pv, NSString *stateName) {

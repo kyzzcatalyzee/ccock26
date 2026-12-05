@@ -340,7 +340,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     }
     // free resize: the glass size changes on every touch, which changed the filter type (radius step) and the layer scale every time
     // and rebuilt the shader constantly (the lag). Keep the filter as it is until the resize ends.
-    if (PACCFreeResizeActive() && [self filterIsLive]) return;
+    BOOL freeNow = PACCFreeResizeActive();
 
     @try {
         [layer setValue:@NO  forKey:@"layerUsesCoreImageFilters"];
@@ -356,7 +356,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
         if (!isfinite(budget)) budget = 8000.0;
         budget = MIN(32000.0, MAX(1000.0, budget));
         CGFloat scale = area <= 1.0 ? 0.75 : MIN(0.75, MAX(0.25, sqrt(budget / area)));
-        if (fabs(scale - _appliedScale) > 0.02) {
+        if (!(freeNow && _appliedScale > 0.0) && fabs(scale - _appliedScale) > 0.02) {
             [layer setValue:@(scale) forKey:@"scale"];
             _appliedScale = scale;
         }
