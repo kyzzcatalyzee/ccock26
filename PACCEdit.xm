@@ -1431,10 +1431,9 @@ static void PACFixGlassRadius(UIView *g) {
     CGFloat r = MIN(floor(kPACCell * 0.5), MIN(gs.width, gs.height) * 0.5);
     // 0.8.160: every module uses our own PACCLIQ glass instead of the LiquidAss LGLiveBackdropView: it follows the frame live (free resize)
     // and has no stale radius step. The LG view is only hidden, never removed.
-    if (!panel && PACCLIQGlassOn() && g.superview &&
-        fabs(g.frame.origin.x) < 2.0 && fabs(g.frame.origin.y) < 2.0 &&
-        fabs(g.frame.size.width - g.superview.bounds.size.width) < 3.0 && fabs(g.frame.size.height - g.superview.bounds.size.height) < 3.0) {
+    if (!panel && PACCLIQGlassOn() && g.superview) {
         if (!g.hidden) g.hidden = YES;
+        if (g.alpha > 0.01) g.alpha = 0.0;
         PACCLIQApplyGlassOwn(g.superview, r);
         return;
     }
@@ -5849,10 +5848,14 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         gPACFreeActive = NO;
         for (UIViewController *fm in ModuleControllers(ov)) {
             if (![PACMid(fm) isEqualToString:mid] || !fm.view.superview) continue;
-            gPACFreeVC = fm; gPACFreeView = fm.view; gPACFreeMid = [mid copy];
-            gPACFreeFrame = fm.view.frame;
+            // the collection view positions the module wrapper (the ancestor directly inside it), so that is the view that must follow the finger
+            UIView *fvw = fm.view, *colv = ModuleCollection(ov).view;
+            for (int up = 0; fvw.superview && fvw.superview != colv && up < 6; up++) fvw = fvw.superview;
+            if (fvw.superview != colv) fvw = fm.view;
+            gPACFreeVC = fm; gPACFreeView = fvw; gPACFreeMid = [mid copy];
+            gPACFreeFrame = fvw.frame;
             gPACFreeCandW = sw; gPACFreeCandH = sh;
-            objc_setAssociatedObject(g, kPACFreeStartKey, [NSValue valueWithCGRect:fm.view.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(g, kPACFreeStartKey, [NSValue valueWithCGRect:fvw.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             break;
         }
         if (gHapticsEnabled) Haptic();
@@ -5910,6 +5913,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         CCUILayoutSize p = gPACPendingResizeSize;
         gPACFreeActive = NO;
         UIView *freeV = gPACFreeView; CGRect freeF = gPACFreeFrame;
+        CGRect freeStart = [(NSValue *)objc_getAssociatedObject(g, kPACFreeStartKey) CGRectValue];
         gPACFreeView = nil; gPACFreeVC = nil; gPACFreeMid = nil;
         gPACPendingResizeID = nil;
         gPACPendingResizeSize = (CCUILayoutSize){0, 0};
@@ -5958,6 +5962,11 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         // 0.8.160: after a free resize glide from where the finger left the frame to the snapped size
         if (freeV && freeV.superview && !CGRectIsEmpty(freeF)) {
             CGRect fin = freeV.frame;
+            if (CGRectEqualToRect(fin, freeF) && p.width && p.height && !CGRectIsEmpty(freeStart)) {
+                // layout did not move the module back: snap to the candidate size at the original origin
+                fin = CGRectMake(freeStart.origin.x, freeStart.origin.y,
+                                 ((CGFloat)p.width * kPACStep - kPACgap) * PACSS(), ((CGFloat)p.height * kPACStep - kPACgap) * PACSS());
+            }
             if (!CGRectEqualToRect(fin, freeF)) {
                 freeV.frame = freeF;
                 [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.0
