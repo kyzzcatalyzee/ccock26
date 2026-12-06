@@ -168,6 +168,11 @@ static NSArray<NSString *> *PACCDogFacts(void) {
     UIImage *image = [UIImage systemImageNamed:symbolName withConfiguration:config];
     [button setImage:image forState:UIControlStateNormal];
     button.imageView.contentMode = UIViewContentModeCenter;
+    // round translucent material behind the icon (like the iOS 26 header buttons)
+    button.layer.cornerRadius = 18.0;
+    button.layer.cornerCurve = kCACornerCurveContinuous;
+    button.clipsToBounds = YES;
+    button.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.14];
     return button;
 }
 
@@ -484,6 +489,8 @@ BOOL gPACCRevealAll = NO;
     CGFloat margin = 22;
     plus.frame = CGRectMake(margin, (CGRectGetHeight(host.bounds) - btnSize) / 2, btnSize, btnSize);
     power.frame = CGRectMake(CGRectGetWidth(host.bounds) - margin - btnSize, (CGRectGetHeight(host.bounds) - btnSize) / 2, btnSize, btnSize);
+    if (PACCLIQGlassOn()) { PACCLIQApplyGlassOwn(plus, btnSize * 0.5); PACCLIQApplyGlassOwn(power, btnSize * 0.5); }
+    plus.layer.cornerRadius = btnSize * 0.5; power.layer.cornerRadius = btnSize * 0.5;
     [overlay.view bringSubviewToFront:host];
 }
 

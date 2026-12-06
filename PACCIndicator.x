@@ -190,7 +190,10 @@ static NSArray<UIView *> *PACCSwipeModuleViews(UIView *cv) {
 static const CGFloat kPACCMaxGrowthPerSide = 12.0;      // all modules grow at most 12pt per side
 static const CGFloat kPACCMaxGrowthTall = 1.0e6;        // tall modules (Music 4x7, height > 300pt): no cap, like the old version
 
+// the unclamped request of the stretch in progress: our own 4x7 modules (height > 300) keep it, the stock modules use the page-clamped one
+static CGFloat sPACCRawSx = 1.0, sPACCRawSy = 1.0;
 static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFloat *oy) {
+    if (CGRectGetHeight(v.bounds) > 300.0 && sPACCRawSy > 1.0001) { sx = sPACCRawSx; sy = sPACCRawSy; }
     CGFloat a = sy - 1.0, h = CGRectGetHeight(v.bounds);
     CGFloat k = 1.0;
     if (a > 0.0001 && h > 1.0) k = MIN(1.0, (((h > 300.0) ? kPACCMaxGrowthTall : kPACCMaxGrowthPerSide) * 2.0 / h) / a);
@@ -242,6 +245,7 @@ static CGFloat PACCStretchTy(UIView *v, NSDictionary<NSNumber *, NSNumber *> *sh
 // (otherwise it runs into the status bar and into the next page). The stretch factor is clamped to what fits.
 static const CGFloat kPACCPageOverrun = 18.0;
 static void PACCClampStretch(UIView *cv, CGFloat *sx, CGFloat *sy) {
+    sPACCRawSx = *sx; sPACCRawSy = *sy;
     CGFloat a = *sy - 1.0;
     if (a <= 0.0001) return;
     NSMutableDictionary<NSNumber *, NSValue *> *ext = [NSMutableDictionary dictionary];
@@ -403,16 +407,16 @@ static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
 }
 
 static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
-    CASpringAnimation *spring = [CASpringAnimation animationWithKeyPath:@"sublayerTransform.translation.y"];
-    spring.fromValue = @(from.m42);
-    spring.toValue   = @(to.m42);
-    spring.mass = 1.0;
-    spring.stiffness = 170.0;
-    spring.damping = 28.0;
-    spring.initialVelocity = 0.0;
-    spring.duration = spring.settlingDuration;
-    spring.fillMode = kCAFillModeBackwards;
-    [layer addAnimation:spring forKey:key];
+    // arrives, goes ~5pt past the resting position in the direction it was travelling, then settles back
+    CGFloat dir = (to.m42 > from.m42) ? 1.0 : -1.0;
+    CAKeyframeAnimation *ka = [CAKeyframeAnimation animationWithKeyPath:@"sublayerTransform.translation.y"];
+    ka.values = @[@(from.m42), @(to.m42 + dir * 5.0), @(to.m42)];
+    ka.keyTimes = @[@0.0, @0.62, @1.0];
+    ka.timingFunctions = @[[CAMediaTimingFunction functionWithControlPoints:0.2 :0.8 :0.3 :1.0],
+                           [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut]];
+    ka.duration = 0.5;
+    ka.fillMode = kCAFillModeBackwards;
+    [layer addAnimation:ka forKey:key];
 }
 
 static void PACCAddCascade(UIView *cv, NSInteger fromPage, NSInteger toPage) {
@@ -672,7 +676,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         CGFloat normNow = MIN(1.0, fabs(vy) / 1400.0);
         sSwipeSpeedNorm += (normNow - sSwipeSpeedNorm) * MIN(1.0, dtS * 16.0);
         CGFloat rateS = 7.0 + 45.0 * sSwipeSpeedNorm;
-        CGFloat goalS = 0.10 * MIN(1.0, 0.25 + sSwipeSpeedNorm * 1.5);
+        CGFloat goalS = 0.15 * MIN(1.0, 0.25 + sSwipeSpeedNorm * 1.5);
         sSwipeStretch += (goalS - sSwipeStretch) * MIN(1.0, dtS * rateS);
         CGFloat stretch = sSwipeStretch;
         [CATransaction begin];

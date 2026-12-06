@@ -436,8 +436,8 @@ extern BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius);
         _title.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
         _sub.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
         CGFloat tw = MAX(0, w - 28.0);
-        _sub.frame = CGRectMake(14.0, h - 14.0 - 15.0, tw, 15.0);
-        _title.frame = CGRectMake(14.0, h - 14.0 - 15.0 - 18.0, tw, 18.0);
+        _sub.frame = CGRectMake(14.0, h - 21.0 - 15.0, tw, 15.0);
+        _title.frame = CGRectMake(14.0, h - 21.0 - 15.0 - 18.0, tw, 18.0);
         return;
     }
     self.layer.cornerRadius = MIN(h * 0.5, 36.0);
@@ -750,6 +750,16 @@ static CGPathRef PACBigBlobPathAt(CGRect r, CGPoint origin, CGFloat tl, CGFloat 
     return moved;
 }
 
+// the blob bulges toward the menu: the corner that points toward it is the roundest, the opposite one the tightest
+static void PACBigBulgeRadii(CGFloat dx, CGFloat dy, CGFloat base, CGFloat big, CGFloat tight, CGFloat *tl, CGFloat *tr, CGFloat *br, CGFloat *bl) {
+    *tl = *tr = *br = *bl = base;
+    BOOL left = dx < 0.0, up = dy < 0.0;
+    if (up && left) { *tl = big; *br = tight; }
+    else if (up && !left) { *tr = big; *bl = tight; }
+    else if (!up && !left) { *br = big; *tl = tight; }
+    else { *bl = big; *tr = tight; }
+}
+
 @interface PACBigOutsideTap : UIGestureRecognizer <UIGestureRecognizerDelegate>
 @property (nonatomic, weak) UIView *safeView;
 @property (nonatomic, copy) void (^onTap)(void);
@@ -1038,6 +1048,9 @@ static BOOL PACBigVPNActive(void) {
     NSMutableArray *res = [NSMutableArray array];
     if (wifi && card.isOn && sPACBigWFScanning && (!list.count || !sPACBigWFScan || CACurrentMediaTime() - sPACBigWFScanTime > 20.0)) {
         // iOS 26: dim "Loading…" row with a spinner only while there is nothing to show yet; a known list stays and is swapped when the scan finds something different
+        // the connected network stays on top of the "Loading…" row
+        NSDictionary *cur0 = list.firstObject;
+        if (cur0 && [cur0[@"on"] boolValue]) [res addObject:cur0];
         [res addObject:@{@"t": @"Loading…", @"on": @NO, @"spin": @YES}];
     } else if (list.count) [res addObjectsFromArray:list];
     else if (wifi && card.isOn) [res addObject:@{@"t": @"No networks found", @"on": @NO, @"info": @YES}];
@@ -1051,7 +1064,9 @@ static BOOL PACBigVPNActive(void) {
     CGFloat mh = 12.0 + 46.0 * n;
     CGFloat mx = (CGRectGetMidX(cf) > S.width * 0.5) ? CGRectGetMaxX(cf) - mw : cf.origin.x;
     mx = MAX(0, MIN(mx, S.width - mw));
-    CGFloat my = MAX(0, MIN(cf.origin.y, S.height - mh));
+    // Wi-Fi and AirDrop open downwards (top edge on the box top), Bluetooth opens upwards (bottom edge on the box bottom)
+    BOOL up = [card.key isEqualToString:@"bt"];
+    CGFloat my = up ? MAX(0, MIN(CGRectGetMaxY(cf) - mh, S.height - mh)) : MAX(0, MIN(cf.origin.y, S.height - mh));
     return CGRectMake(mx, my, mw, mh);
 }
 - (UIView *)pacContentForItems:(NSArray<NSDictionary *> *)items width:(CGFloat)mw {
@@ -1184,8 +1199,8 @@ static BOOL PACBigVPNActive(void) {
     CGRect cr = CGRectMake(CGRectGetMidX(cf) - cside * 0.5, CGRectGetMidY(cf) - cside * 0.5, cside, cside);
     CGFloat bw = cmin * 1.15;
     CGFloat bh = cmin * 0.93;
-    CGFloat drop = -16.0;   // the blob now rises (it used to dip 34pt below the menu top first)
-    CGRect pull = CGRectMake((CGRectGetMidX(cf) + CGRectGetMidX(mf)) * 0.5 - bw * 0.5, over.origin.y + drop, bw, bh);
+    CGFloat pdx = CGRectGetMidX(mf) - CGRectGetMidX(cf), pdy = CGRectGetMidY(mf) - CGRectGetMidY(cf);
+    CGRect pull = CGRectMake(CGRectGetMidX(cf) + pdx * 0.5 - bw * 0.5, CGRectGetMidY(cf) + pdy * 0.5 + (pdy < 0.0 ? -8.0 : 8.0) - bh * 0.5, bw, bh);
     CGRect U = CGRectInset(CGRectUnion(CGRectUnion(cf, pull), CGRectUnion(mf, over)), -6.0, -6.0);
     CGPoint uo = U.origin;
 
@@ -1243,7 +1258,8 @@ static BOOL PACBigVPNActive(void) {
         CGFloat r0 = MAX(1.0, card.layer.cornerRadius);
         CGPathRef p0 = PACBigBlobPathAt(cf, uo, r0, r0, r0, r0);
         CGPathRef p1 = PACBigBlobPathAt(cr, uo, cside * 0.44, cside * 0.5, cside * 0.46, cside * 0.5);
-        CGPathRef p2 = PACBigBlobPathAt(pull, uo, bh * 0.34, bh * 0.5, bh * 0.5, bh * 0.3);
+        CGFloat btl, btr, bbr, bbl; PACBigBulgeRadii(pdx, pdy, bh * 0.36, bh * 0.5, bh * 0.24, &btl, &btr, &bbr, &bbl);
+        CGPathRef p2 = PACBigBlobPathAt(pull, uo, btl, btr, bbr, bbl);
         CGPathRef p3 = PACBigBlobPathAt(smr, uo, mr, mr, mr, mr);
         CGPathRef p4 = PACBigBlobPathAt(mf, uo, endRad, endRad, endRad, endRad);
         CAShapeLayer *mk = [CAShapeLayer layer];
@@ -1320,8 +1336,9 @@ static BOOL PACBigVPNActive(void) {
     CGFloat sd = dmin * 0.9;
     CGRect circle = CGRectMake(CGRectGetMidX(cfr) - sd * 0.5, CGRectGetMidY(cfr) - sd * 0.5, sd, sd);
     CGFloat sk = 0.95;
-    CGRect small = CGRectOffset(CGRectInset(cfr, cfr.size.width * (1.0 - sk) * 0.5, cfr.size.height * (1.0 - sk) * 0.5), 0.0, -6.0);
-    CGFloat cardRad = card ? card.layer.cornerRadius : sd * 0.5;
+    // closing ends in a bean: a little narrower and taller than the box, leaning toward the side the menu was on
+    CGRect small = CGRectMake(cfr.origin.x + cfr.size.width * 0.09, cfr.origin.y - cfr.size.height * 0.03, cfr.size.width * 0.82, cfr.size.height * 1.07);
+    CGFloat cardRad = card ? card.layer.cornerRadius : sd * 0.5; (void)cardRad;
     PACBigAnimateBlur(content, 0.0, 3.0, 0.1, 0.0, NO);
     PACCLIQSpecularFade(menu, YES, 0.1, 0.0);
     [UIView animateWithDuration:0.08 animations:^{ content.alpha = 0; }];
@@ -1333,8 +1350,8 @@ static BOOL PACBigVPNActive(void) {
     [menu.layer.mask removeAllAnimations];
     CGFloat bw = dmin * 1.15;
     CGFloat bh = dmin * 0.93;
-    CGFloat drop = -16.0;   // the blob now rises (it used to dip 34pt below the menu top first)
-    CGRect pull = CGRectMake((CGRectGetMidX(cfr) + CGRectGetMidX(mf)) * 0.5 - bw * 0.5, mf.origin.y + drop, bw, bh);
+    CGFloat pdx = CGRectGetMidX(mf) - CGRectGetMidX(cfr), pdy = CGRectGetMidY(mf) - CGRectGetMidY(cfr);
+    CGRect pull = CGRectMake(CGRectGetMidX(cfr) + pdx * 0.5 - bw * 0.5, CGRectGetMidY(cfr) + pdy * 0.5 + (pdy < 0.0 ? -8.0 : 8.0) - bh * 0.5, bw, bh);
     CGFloat endRad = menu.layer.cornerRadius;
     if (endRad < 1.0) endRad = 31.0;
     CGRect U = CGRectInset(CGRectUnion(CGRectUnion(mf, pull), CGRectUnion(circle, cfr)), -6.0, -6.0);
@@ -1352,10 +1369,11 @@ static BOOL PACBigVPNActive(void) {
         CGFloat mr = MIN(smr.size.width, smr.size.height) * 0.46;
         CGPathRef p4 = PACBigBlobPathAt(mf, uo, endRad, endRad, endRad, endRad);
         CGPathRef p3 = PACBigBlobPathAt(smr, uo, mr, mr, mr, mr);
-        CGPathRef p2 = PACBigBlobPathAt(pull, uo, bh * 0.34, bh * 0.5, bh * 0.5, bh * 0.3);
+        CGFloat btl, btr, bbr, bbl; PACBigBulgeRadii(pdx, pdy, bh * 0.36, bh * 0.5, bh * 0.24, &btl, &btr, &bbr, &bbl);
+        CGPathRef p2 = PACBigBlobPathAt(pull, uo, btl, btr, bbr, bbl);
         CGPathRef p1 = PACBigBlobPathAt(circle, uo, sd * 0.44, sd * 0.5, sd * 0.46, sd * 0.5);
-        CGFloat rs = MAX(1.0, cardRad * sk);
-        CGPathRef p0 = PACBigBlobPathAt(small, uo, rs, rs, rs, rs);
+        CGFloat str, stl, sbr, sbl; PACBigBulgeRadii(pdx, pdy, small.size.height * 0.34, small.size.height * 0.5, small.size.height * 0.26, &stl, &str, &sbr, &sbl);
+        CGPathRef p0 = PACBigBlobPathAt(small, uo, stl, str, sbr, sbl);
         CAShapeLayer *mk = [CAShapeLayer layer];
         mk.frame = CGRectMake(0, 0, U.size.width, U.size.height);
         mk.path = p0;
@@ -1430,6 +1448,7 @@ static BOOL PACBigVPNActive(void) {
     NSUInteger pills = (hasTop ? 1 : 0) + bottomKeys.count;
     CGFloat gap = 12.0;
     CGFloat cw = (S.width - gap) / 2.0;
+    CGFloat cardW = MIN(cw, 160.0);   // Connectivity boxes are 160pt wide
     CGFloat ph = MAX(52.0, MIN(70.0, S.height * 0.135));
     NSUInteger totalRows = cardRows + pills;
     CGFloat ch = cardRows ? (S.height - pills * ph - gap * (totalRows - 1)) / cardRows : 0;
@@ -1441,7 +1460,7 @@ static BOOL PACBigVPNActive(void) {
     CGFloat yy = y0;
     if (hasTop) { frames[@"air"] = [NSValue valueWithCGRect:CGRectMake(0, yy, S.width, ph)]; yy += ph + gap; }
     for (NSUInteger i = 0; i < cardKeys.count; i++) {
-        frames[cardKeys[i]] = [NSValue valueWithCGRect:CGRectMake((i % 2) * (cw + gap), yy + (i / 2) * (ch + gap), cw, ch)];
+        frames[cardKeys[i]] = [NSValue valueWithCGRect:CGRectMake((i % 2) ? (S.width - cardW) : 0.0, yy + (i / 2) * (ch + gap), cardW, ch)];
     }
     yy += cardRows ? cardRows * (ch + gap) : 0;
     for (NSString *bk in bottomKeys) { frames[bk] = [NSValue valueWithCGRect:CGRectMake(0, yy, S.width, ph)]; yy += ph + gap; }
