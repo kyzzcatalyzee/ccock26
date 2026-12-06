@@ -6615,6 +6615,8 @@ static UIView *PACCC18MakePackageView(NSString *pkg) {
 
 static const void *kPACCC18StateKey = &kPACCC18StateKey;
 static const void *kPACCC18MidKey = &kPACCC18MidKey;
+static const void *kPACCC18LastMidKey = &kPACCC18LastMidKey;
+static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded);
 static const void *kPACCC18HiddenKey = &kPACCC18HiddenKey;
 
 static void PACCC18HideExtraGlyphs(UIView *buttonView, BOOL hide) {
@@ -6654,8 +6656,38 @@ static CGPoint PACCC18GlyphCenter(UIView *bv, NSString *mid) {
 static NSHashTable<UIView *> *sPACGlyphReg;
 static void PACEnforceGlyphBV(UIView *bv) {
     if (!bv || !bv.window) return;
+    if (PACCLIQGlassOn()) {
+        // LiquidAss re-creates its LGLiveBackdropView after a module was opened and closed: remove it again (our own glass stays)
+        UIView *root = bv;
+        for (UIView *a = bv.superview; a; a = a.superview) { if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) { root = a; break; } }
+        NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:root];
+        NSUInteger seen = 0;
+        while (q.count && seen++ < 80) {
+            UIView *x = q.firstObject; [q removeObjectAtIndex:0];
+            if ([NSStringFromClass(x.class) hasPrefix:@"LGLive"]) {
+                UIView *h = x.superview;
+                if (h && h.bounds.size.width > 30.0 && h.bounds.size.height > 30.0)
+                    PACCLIQApplyGlassOwn(h, MIN(floor(kPACCell * 0.5), MIN(h.bounds.size.width, h.bounds.size.height) * 0.5));
+                [x removeFromSuperview];
+                continue;
+            }
+            [q addObjectsFromArray:x.subviews];
+        }
+    }
     NSString *gm = objc_getAssociatedObject(bv, kPACCC18MidKey);
-    if (!gm.length) return;
+    if (!gm.length) {
+        // the module was expanded (Calculator ... panel) and our icon was dropped: once it is closed again, bring the CC18 icon back
+        NSString *last = objc_getAssociatedObject(bv, kPACCC18LastMidKey);
+        if (!last.length) return;
+        UIResponder *r = bv;
+        UIViewController *mod = nil;
+        while (r) {
+            if ([r isKindOfClass:UIViewController.class] && [NSStringFromClass(r.class) containsString:@"ContentModuleContainerViewController"]) { mod = (UIViewController *)r; break; }
+            r = r.nextResponder;
+        }
+        if (mod && !PACModuleIsExpanded(mod)) PACApplyCC18Glyph(bv, last, NO);
+        return;
+    }
     UIView *ours = [bv viewWithTag:9101] ?: [bv viewWithTag:9102];
     if (!ours) return;
     // our icon follows the current size (2x1, 2x2 ...) even when the stock layout ran in between
@@ -6748,6 +6780,8 @@ static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded) 
     BOOL sel = [buttonView isKindOfClass:UIControl.class] ? ((UIControl *)buttonView).selected : NO;
     objc_setAssociatedObject(buttonView, kPACCC18MidKey, info ? mid : nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
     if (info) PACRegisterGlyphBV(buttonView);
+    else if (expanded && gCC18Glyphs && PACCC18GlyphInfo(mid)) { objc_setAssociatedObject(buttonView, kPACCC18LastMidKey, mid, OBJC_ASSOCIATION_COPY_NONATOMIC); PACRegisterGlyphBV(buttonView); }
+    if (info) objc_setAssociatedObject(buttonView, kPACCC18LastMidKey, mid, OBJC_ASSOCIATION_COPY_NONATOMIC);
     if (oldPkg && info[@"pkg"]) {
         NSString *wantState = sel ? info[@"on"] : info[@"off"];
         NSString *prevState = objc_getAssociatedObject(oldPkg, kPACCC18StateKey);
@@ -6770,8 +6804,9 @@ static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded) 
         if (pv) PACCC18SetState(pv, sel ? info[@"on"] : info[@"off"]);
     }
     PACCC18Log([NSString stringWithFormat:@"%@ enabled=%d expanded=%d info=%d img=%d pkg=%d\n", mid, (int)gCC18Glyphs, (int)expanded, (int)(info != nil), (int)(img != nil), (int)(pv != nil)]);
-    if (!img && oldImg) [oldImg removeFromSuperview];
-    if (!pv && oldPkg) [oldPkg removeFromSuperview];
+    // expanded panel: our icon is only hidden (not thrown away) and comes straight back when the module is closed
+    if (!img && oldImg) { if (expanded) oldImg.alpha = 0.0; else [oldImg removeFromSuperview]; }
+    if (!pv && oldPkg) { if (expanded) oldPkg.alpha = 0.0; else [oldPkg removeFromSuperview]; }
     if (!img && !pv) {
         if (oldImg || oldPkg) {
             for (UIView *g in PACCompactGlyphHosts(buttonView)) g.alpha = 1.0;
@@ -6790,6 +6825,7 @@ static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded) 
             iv.contentMode = UIViewContentModeScaleAspectFit;
             [buttonView addSubview:iv];
         }
+        iv.alpha = 1.0;
         iv.image = img;
         iv.bounds = CGRectMake(0, 0, d, d);
         iv.center = c;
@@ -6806,6 +6842,7 @@ static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded) 
         if (isz.width < 1.0 || isz.height < 1.0) isz = [pv sizeThatFits:CGSizeMake(200.0, 200.0)];
         if (isz.width < 1.0 || isz.height < 1.0) isz = CGSizeMake(60.0, 60.0);
         CGFloat k = (kPACCell * 0.85) / MAX(isz.width, isz.height);
+        pv.alpha = 1.0;
         pv.transform = CGAffineTransformIdentity;
         pv.bounds = CGRectMake(0, 0, isz.width, isz.height);
         pv.center = c;

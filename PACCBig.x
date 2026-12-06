@@ -427,7 +427,7 @@ extern BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius);
         return;
     }
     if (_tall) {
-        self.layer.cornerRadius = MIN(30.0, h * 0.24);
+        self.layer.cornerRadius = MIN(33.0, h * 0.5);   // Connectivity boxes: radius 33
         CGFloat d = 38.0;
         _icon.frame = CGRectMake(14.0, 14.0, d, d);
         _icon.layer.cornerRadius = d * 0.5;
@@ -1157,10 +1157,10 @@ static BOOL PACBigVPNActive(void) {
 
     CGSize S = self.bounds.size;
     CGRect cf = card.frame;
-    CGFloat mw = MIN(S.width, MAX(cf.size.width * 1.5, 250.0));
+    CGFloat mw = MIN(S.width, MAX(cf.size.width * 1.5, 276.0));
     CGRect mf = [self pacMenuFrameForCount:items.count card:card width:mw];
     CGFloat mh = mf.size.height;
-    CGFloat endRad = MIN(36.0, mh * 0.3);
+    CGFloat endRad = 31.0;   // measured from the reference menu (31pt)
 
     _dim = [[UIControl alloc] initWithFrame:self.bounds];
     _dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -1184,7 +1184,7 @@ static BOOL PACBigVPNActive(void) {
     CGRect cr = CGRectMake(CGRectGetMidX(cf) - cside * 0.5, CGRectGetMidY(cf) - cside * 0.5, cside, cside);
     CGFloat bw = cmin * 1.15;
     CGFloat bh = cmin * 0.93;
-    CGFloat drop = 34.0;
+    CGFloat drop = -16.0;   // the blob now rises (it used to dip 34pt below the menu top first)
     CGRect pull = CGRectMake((CGRectGetMidX(cf) + CGRectGetMidX(mf)) * 0.5 - bw * 0.5, over.origin.y + drop, bw, bh);
     CGRect U = CGRectInset(CGRectUnion(CGRectUnion(cf, pull), CGRectUnion(mf, over)), -6.0, -6.0);
     CGPoint uo = U.origin;
@@ -1236,9 +1236,10 @@ static BOOL PACBigVPNActive(void) {
 
     card.alpha = 0;
     {
-        CGFloat wideW = MAX(mf.size.width * 0.9, bw);
-        CGRect smr = CGRectMake(CGRectGetMidX(mf) - wideW * 0.5, pull.origin.y, wideW, bh * 1.02);
-        CGFloat mr = MIN(smr.size.width, smr.size.height) * 0.4;
+        // the middle stage is a big rounded oval almost as large as the menu (like the reference), a little lower-left of the final box
+        CGFloat wideW = mf.size.width * 0.95;
+        CGRect smr = CGRectMake(CGRectGetMidX(mf) - wideW * 0.5 - 4.0, mf.origin.y + mf.size.height * 0.08, wideW, mf.size.height * 0.92);
+        CGFloat mr = MIN(smr.size.width, smr.size.height) * 0.46;
         CGFloat r0 = MAX(1.0, card.layer.cornerRadius);
         CGPathRef p0 = PACBigBlobPathAt(cf, uo, r0, r0, r0, r0);
         CGPathRef p1 = PACBigBlobPathAt(cr, uo, cside * 0.44, cside * 0.5, cside * 0.46, cside * 0.5);
@@ -1332,10 +1333,10 @@ static BOOL PACBigVPNActive(void) {
     [menu.layer.mask removeAllAnimations];
     CGFloat bw = dmin * 1.15;
     CGFloat bh = dmin * 0.93;
-    CGFloat drop = 34.0;
+    CGFloat drop = -16.0;   // the blob now rises (it used to dip 34pt below the menu top first)
     CGRect pull = CGRectMake((CGRectGetMidX(cfr) + CGRectGetMidX(mf)) * 0.5 - bw * 0.5, mf.origin.y + drop, bw, bh);
     CGFloat endRad = menu.layer.cornerRadius;
-    if (endRad < 1.0) endRad = MIN(36.0, mf.size.height * 0.3);
+    if (endRad < 1.0) endRad = 31.0;
     CGRect U = CGRectInset(CGRectUnion(CGRectUnion(mf, pull), CGRectUnion(circle, cfr)), -6.0, -6.0);
     U = CGRectUnion(U, small);
     CGPoint uo = U.origin;
@@ -1345,9 +1346,10 @@ static BOOL PACBigVPNActive(void) {
     menu.frame = U;
     content.center = CGPointMake(mf.origin.x - uo.x + csz.width * 0.5, mf.origin.y - uo.y + csz.height * 0.5);
     {
-        CGFloat wideW = MAX(mf.size.width * 0.9, bw);
-        CGRect smr = CGRectMake(CGRectGetMidX(mf) - wideW * 0.5, pull.origin.y, wideW, bh * 1.02);
-        CGFloat mr = MIN(smr.size.width, smr.size.height) * 0.4;
+        // the middle stage is a big rounded oval almost as large as the menu (like the reference), a little lower-left of the final box
+        CGFloat wideW = mf.size.width * 0.95;
+        CGRect smr = CGRectMake(CGRectGetMidX(mf) - wideW * 0.5 - 4.0, mf.origin.y + mf.size.height * 0.08, wideW, mf.size.height * 0.92);
+        CGFloat mr = MIN(smr.size.width, smr.size.height) * 0.46;
         CGPathRef p4 = PACBigBlobPathAt(mf, uo, endRad, endRad, endRad, endRad);
         CGPathRef p3 = PACBigBlobPathAt(smr, uo, mr, mr, mr, mr);
         CGPathRef p2 = PACBigBlobPathAt(pull, uo, bh * 0.34, bh * 0.5, bh * 0.5, bh * 0.3);
@@ -1431,7 +1433,7 @@ static BOOL PACBigVPNActive(void) {
     CGFloat ph = MAX(52.0, MIN(70.0, S.height * 0.135));
     NSUInteger totalRows = cardRows + pills;
     CGFloat ch = cardRows ? (S.height - pills * ph - gap * (totalRows - 1)) / cardRows : 0;
-    ch = MIN(ch, 180.0);
+    ch = MIN(ch, 160.0);   // Connectivity boxes: 160pt tall
     if (ch < 60.0) { ph = 52.0; ch = MAX(52.0, cardRows ? (S.height - pills * ph - gap * (totalRows - 1)) / cardRows : 0); }
     CGFloat usedH = ph * pills + ch * cardRows + gap * (totalRows - 1);
     CGFloat y0 = MAX(0, (S.height - usedH) * 0.5);

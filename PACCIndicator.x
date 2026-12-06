@@ -237,6 +237,33 @@ static CGFloat PACCStretchTy(UIView *v, NSDictionary<NSNumber *, NSNumber *> *sh
 }
 
 
+
+// 0.8.160: the stretched page must stay inside its own page: it may only grow a few points past its resting top / bottom edge
+// (otherwise it runs into the status bar and into the next page). The stretch factor is clamped to what fits.
+static const CGFloat kPACCPageOverrun = 18.0;
+static void PACCClampStretch(UIView *cv, CGFloat *sx, CGFloat *sy) {
+    CGFloat a = *sy - 1.0;
+    if (a <= 0.0001) return;
+    NSMutableDictionary<NSNumber *, NSValue *> *ext = [NSMutableDictionary dictionary];
+    for (UIView *v in PACCSwipeModuleViews(cv)) {
+        NSNumber *pg = @(PACCStretchPage(v));
+        CGFloat t = v.center.y - CGRectGetHeight(v.bounds) * 0.5, b = v.center.y + CGRectGetHeight(v.bounds) * 0.5;
+        CGPoint e = ext[pg] ? ext[pg].CGPointValue : CGPointMake(CGFLOAT_MAX, -CGFLOAT_MAX);
+        ext[pg] = [NSValue valueWithCGPoint:CGPointMake(MIN(e.x, t), MAX(e.y, b))];
+    }
+    CGFloat maxA = a;
+    for (NSNumber *pg in ext) {
+        CGPoint e = ext[pg].CGPointValue;
+        CGFloat h = e.y - e.x;
+        if (h > 40.0) maxA = MIN(maxA, kPACCPageOverrun * 2.0 / h);
+    }
+    if (maxA < a) {
+        CGFloat k = maxA / a;
+        *sx = 1.0 - (1.0 - *sx) * k;
+        *sy = 1.0 + maxA;
+    }
+}
+
 // 0.8.160: the Connectivity 4x7 card: the card itself only gets longer, its boxes and pills narrow on their own (each around its own centre)
 static BOOL PACCIsConn(UIView *v) { return [NSStringFromClass(v.class) hasSuffix:@"PACBigConn"]; }
 static NSArray<UIView *> *PACCInnerViews(UIView *v) {
@@ -268,6 +295,7 @@ static void PACCInnerKeyX(UIView *v, NSArray *values, NSArray *times, NSArray *f
 }
 
 static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
+    PACCClampStretch(cv, &sx, &sy);
     CATransform3D t = (fabs(sx - 1.0) < 0.0005 && fabs(sy - 1.0) < 0.0005) ? CATransform3DIdentity : CATransform3DMakeScale(sx, sy, 1.0);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
     for (UIView *v in PACCSwipeModuleViews(cv)) { CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey); if (PACCIsConn(v)) { PACCInnerSet(v, CATransform3DIsIdentity(t) ? 1.0 : ex); ex = 1.0; } v.layer.transform = (CATransform3DIsIdentity(t) ? t : CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, PACCStretchTy(v, midY, sy), 0))); }
@@ -277,6 +305,7 @@ static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
 // cards did not follow a model transform (text stretched, the box did not) and ~30 layers per touch event made the drag lag.
 static CGFloat sSwipeAppliedStretch = 0.0;
 static void PACCAnimateModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
+    PACCClampStretch(cv, &sx, &sy);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CALayer *pres = (CALayer *)v.layer.presentationLayer;
@@ -311,6 +340,7 @@ static void PACCClearModuleBounce(UIView *cv) {
 }
 
 static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
+    PACCClampStretch(cv, &fromX, &fromY);
     // 0.8.160: no bounce. The stretch is held while the page slides in and only goes back to normal slowly once the next page has arrived.
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, fromY);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
@@ -342,6 +372,7 @@ static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
     CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4 / 0.15 * 0.15 * 1.5;
+    PACCClampStretch(cv, &sx, &sy);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CGFloat tsx, tsy; PACCCapStretch(v, sx, sy, &tsx, &tsy);
@@ -641,7 +672,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         CGFloat normNow = MIN(1.0, fabs(vy) / 1400.0);
         sSwipeSpeedNorm += (normNow - sSwipeSpeedNorm) * MIN(1.0, dtS * 16.0);
         CGFloat rateS = 7.0 + 45.0 * sSwipeSpeedNorm;
-        CGFloat goalS = 0.15 * MIN(1.0, 0.25 + sSwipeSpeedNorm * 1.5);
+        CGFloat goalS = 0.10 * MIN(1.0, 0.25 + sSwipeSpeedNorm * 1.5);
         sSwipeStretch += (goalS - sSwipeStretch) * MIN(1.0, dtS * rateS);
         CGFloat stretch = sSwipeStretch;
         [CATransaction begin];
