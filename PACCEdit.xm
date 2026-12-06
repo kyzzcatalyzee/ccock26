@@ -1511,6 +1511,18 @@ static void PACFixGlassRadius(UIView *g) {
     static int skipLogged = 0, skipLogged2 = 0;
     BOOL panel = !module && g.superview && [NSStringFromClass(g.superview.class) hasPrefix:@"CCUIContentModuleContentContainer"]
                  && gs.width > 300 && gs.height > 300;
+    if (!module && !panel && PACCLIQGlassOn()) {
+        // expanded module panels (Calculator ...): the LiquidAss view is removed here too, our own glass takes its place
+        BOOL inCC = NO;
+        for (UIView *a = g.superview; a; a = a.superview) { NSString *n = NSStringFromClass(a.class); if ([n hasPrefix:@"CCUI"]) { inCC = YES; break; } }
+        UIView *ph = g.superview;
+        if (inCC && ph && ph.bounds.size.width > 30.0 && ph.bounds.size.height > 30.0) {
+            CGFloat pr = g.layer.cornerRadius > 1.0 ? g.layer.cornerRadius : 30.0;
+            PACCLIQApplyGlassOwn(ph, MIN(pr, MIN(ph.bounds.size.width, ph.bounds.size.height) * 0.5));
+            g.hidden = YES; [g removeFromSuperview];
+            return;
+        }
+    }
     if (!module && !panel) { if (wide && skipLogged++ < 6) PACCSizeLog([NSString stringWithFormat:@"glass skip (no module) %@ size=%@ r=%.1f", chain, NSStringFromCGSize(gs), g.layer.cornerRadius]); return; }
     CGSize ms = panel ? gs : module.bounds.size;
     if (gs.width < 30 || gs.height < 30) return;
@@ -6631,13 +6643,24 @@ static void PACCC18HideExtraGlyphs(UIView *buttonView, BOOL hide) {
 
 // 0.8.160: the stock glyph comes back (centred) after a resize / relayout at 2x2 and bigger; keep it hidden while our CC18 icon exists.
 // Every button view that carries a CC18 icon is registered; a light timer re-hides the stock glyph on the big ones.
+static CGPoint PACCC18GlyphCenter(UIView *bv, NSString *mid) {
+    CGSize bs = bv.bounds.size;
+    BOOL resized = PACWasResizedFromOneByOne(mid);
+    BOOL wideBtn = bs.width > bs.height * 1.25;
+    CGPoint c = (resized || wideBtn) ? CGPointMake(MIN(bs.width, bs.height) * 0.5, bs.height * 0.5) : CGPointMake(bs.width * 0.5, bs.height * 0.5);
+    if (bs.width > kPACCell * 1.5 && bs.height > kPACCell * 1.5) c = CGPointMake(kPACCell * 0.5, kPACCell * 0.5);   // 2x2 and bigger: icon always top-left
+    return c;
+}
 static NSHashTable<UIView *> *sPACGlyphReg;
 static void PACEnforceGlyphBV(UIView *bv) {
     if (!bv || !bv.window) return;
     NSString *gm = objc_getAssociatedObject(bv, kPACCC18MidKey);
     if (!gm.length) return;
-    if (bv.bounds.size.height <= kPACCell * 1.2) return;
-    if (![bv viewWithTag:9101] && ![bv viewWithTag:9102]) return;
+    UIView *ours = [bv viewWithTag:9101] ?: [bv viewWithTag:9102];
+    if (!ours) return;
+    // our icon follows the current size (2x1, 2x2 ...) even when the stock layout ran in between
+    CGPoint want = PACCC18GlyphCenter(bv, gm);
+    if (fabs(ours.center.x - want.x) > 0.5 || fabs(ours.center.y - want.y) > 0.5) ours.center = want;
     for (UIView *sg in PACCompactGlyphHosts(bv)) if (sg.alpha > 0.01 || !sg.hidden) { sg.alpha = 0.0; }
     PACCC18HideExtraGlyphs(bv, YES);
 }
@@ -6756,11 +6779,7 @@ static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded) 
         }
         return;
     }
-    CGSize bs = buttonView.bounds.size;
-    BOOL resized = PACWasResizedFromOneByOne(mid);
-    BOOL wideBtn = bs.width > bs.height * 1.25;
-    CGPoint c = (resized || wideBtn) ? CGPointMake(MIN(bs.width, bs.height) * 0.5, bs.height * 0.5) : CGPointMake(bs.width * 0.5, bs.height * 0.5);
-    if (resized && bs.width > kPACCell * 1.5 && bs.height > kPACCell * 1.5) c = CGPointMake(kPACCell * 0.5, kPACCell * 0.5);
+    CGPoint c = PACCC18GlyphCenter(buttonView, mid);
     CGFloat d = round(kPACCell * 0.52);
     if (img) {
         UIImageView *iv = oldImg;

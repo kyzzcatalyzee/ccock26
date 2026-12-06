@@ -195,14 +195,14 @@ static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFlo
     CGFloat k = 1.0;
     if (a > 0.0001 && h > 1.0) k = MIN(1.0, (((h > 300.0) ? kPACCMaxGrowthTall : kPACCMaxGrowthPerSide) * 2.0 / h) / a);
     *oy = 1.0 + a * k;
-    (void)sx; *ox = 1.0;   // only longer, never narrower (no squashing)
+    *ox = 1.0 - (1.0 - sx) * k;
 }
 
 // 0.8.160: rows are pushed apart so that, whatever the modules grow to (Music 4x7, Connectivity...), the clear gap between a module and
 // the module above it (that overlaps it horizontally) is at least kPACCStretchGap while stretched (kPACCBaseGap at rest, eased by the stretch amount).
 static const BOOL kPACCRowGapAnim = YES;
-static const CGFloat kPACCBaseGap = 16.0;
-static const CGFloat kPACCStretchGap = 18.0;   // row gap while paging: 16 -> 18pt
+__attribute__((unused)) static const CGFloat kPACCBaseGap = 16.0;
+__attribute__((unused)) static const CGFloat kPACCStretchGap = 18.0;   // row gap while paging: 16 -> 18pt
 static NSInteger PACCStretchPage(UIView *v) {
     CGFloat stride = PageSpan();
     return stride > 1.0 ? (NSInteger)floor(v.center.y / stride) : 0;
@@ -211,8 +211,9 @@ static NSInteger PACCStretchPage(UIView *v) {
 static NSDictionary<NSNumber *, NSNumber *> *PACCStretchShifts(UIView *cv, CGFloat sy) {
     NSMutableDictionary<NSNumber *, NSNumber *> *out = [NSMutableDictionary dictionary];
     if (!kPACCRowGapAnim) return out;   // row-gap animation removed: modules only stretch in place (12pt per side)
-    CGFloat amt = MIN(1.0, MAX(0.0, (sy - 1.0) / 0.15));
-    CGFloat gapT = kPACCBaseGap + (kPACCStretchGap - kPACCBaseGap) * amt;
+    // the whole page stretches lengthways as one block (every module and every gap grows by the same factor about the page centre);
+    // the narrowing (sx) is applied per module around its own centre in PACCCapStretch
+    CGFloat grow = sy - 1.0;
     NSMutableDictionary<NSNumber *, NSMutableArray<UIView *> *> *pages = [NSMutableDictionary dictionary];
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         NSNumber *pg = @(PACCStretchPage(v));
@@ -220,33 +221,13 @@ static NSDictionary<NSNumber *, NSNumber *> *PACCStretchShifts(UIView *cv, CGFlo
         [pages[pg] addObject:v];
     }
     for (NSNumber *pg in pages) {
-        NSArray<UIView *> *mods = [pages[pg] sortedArrayUsingComparator:^NSComparisonResult(UIView *x, UIView *y) {
-            CGFloat tx = x.center.y - CGRectGetHeight(x.bounds) * 0.5, ty = y.center.y - CGRectGetHeight(y.bounds) * 0.5;
-            return tx < ty ? NSOrderedAscending : (tx > ty ? NSOrderedDescending : NSOrderedSame);
-        }];
-        NSUInteger n = mods.count;
-        CGFloat shift[n ?: 1], sh[n ?: 1];
-        CGFloat maxShift = 0.0;
-        for (NSUInteger i = 0; i < n; i++) {
-            UIView *vi = mods[i];
-            CGFloat hi = CGRectGetHeight(vi.bounds), ex, ey;
-            PACCCapStretch(vi, 1.0, sy, &ex, &ey);
-            sh[i] = hi * ey;
-            CGFloat top = vi.center.y - sh[i] * 0.5;
-            CGFloat need = 0.0;
-            for (NSUInteger j = 0; j < i; j++) {
-                UIView *vj = mods[j];
-                CGFloat l1 = vi.center.x - CGRectGetWidth(vi.bounds) * 0.5, r1 = vi.center.x + CGRectGetWidth(vi.bounds) * 0.5;
-                CGFloat l2 = vj.center.x - CGRectGetWidth(vj.bounds) * 0.5, r2 = vj.center.x + CGRectGetWidth(vj.bounds) * 0.5;
-                if (MIN(r1, r2) - MAX(l1, l2) < 2.0) continue;          // not above/below each other
-                if (vj.center.y >= vi.center.y) continue;
-                CGFloat bottomJ = vj.center.y + shift[j] + sh[j] * 0.5;
-                need = MAX(need, bottomJ + gapT - top);
-            }
-            shift[i] = MAX(0.0, need);
-            maxShift = MAX(maxShift, shift[i]);
+        CGFloat top = CGFLOAT_MAX, bot = -CGFLOAT_MAX;
+        for (UIView *v in pages[pg]) {
+            top = MIN(top, v.center.y - CGRectGetHeight(v.bounds) * 0.5);
+            bot = MAX(bot, v.center.y + CGRectGetHeight(v.bounds) * 0.5);
         }
-        for (NSUInteger i = 0; i < n; i++) out[@((uintptr_t)(__bridge void *)mods[i])] = @(shift[i] - maxShift * 0.5);
+        CGFloat mid = (top + bot) * 0.5;
+        for (UIView *v in pages[pg]) out[@((uintptr_t)(__bridge void *)v)] = @((v.center.y - mid) * grow);
     }
     return out;
 }
@@ -255,10 +236,41 @@ static CGFloat PACCStretchTy(UIView *v, NSDictionary<NSNumber *, NSNumber *> *sh
     return shifts[@((uintptr_t)(__bridge void *)v)].doubleValue;
 }
 
+
+// 0.8.160: the Connectivity 4x7 card: the card itself only gets longer, its boxes and pills narrow on their own (each around its own centre)
+static BOOL PACCIsConn(UIView *v) { return [NSStringFromClass(v.class) hasSuffix:@"PACBigConn"]; }
+static NSArray<UIView *> *PACCInnerViews(UIView *v) {
+    NSMutableArray<UIView *> *a = [NSMutableArray array];
+    for (UIView *c in v.subviews) if (!c.hidden && CGRectGetWidth(c.bounds) > 8.0 && CGRectGetHeight(c.bounds) > 8.0) [a addObject:c];
+    return a;
+}
+static void PACCInnerSet(UIView *v, CGFloat sx) {
+    for (UIView *c in PACCInnerViews(v)) c.layer.transform = fabs(sx - 1.0) < 0.0005 ? CATransform3DIdentity : CATransform3DMakeScale(sx, 1.0, 1.0);
+}
+static void PACCInnerAnimX(UIView *v, CGFloat to, CFTimeInterval dur) {
+    for (UIView *c in PACCInnerViews(v)) {
+        CALayer *pres = (CALayer *)c.layer.presentationLayer;
+        CGFloat cur = pres ? pres.transform.m11 : 1.0;
+        if (cur < 0.5 || cur > 1.5) cur = 1.0;
+        CABasicAnimation *ax = [CABasicAnimation animationWithKeyPath:@"transform.scale.x"];
+        ax.fromValue = @(cur); ax.toValue = @(to);
+        ax.duration = dur; ax.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        ax.fillMode = kCAFillModeForwards; ax.removedOnCompletion = NO;
+        [c.layer addAnimation:ax forKey:@"PAnimJelly"];
+    }
+}
+static void PACCInnerKeyX(UIView *v, NSArray *values, NSArray *times, NSArray *funcs, CFTimeInterval dur) {
+    for (UIView *c in PACCInnerViews(v)) {
+        CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
+        kx.values = values; kx.keyTimes = times; kx.timingFunctions = funcs; kx.duration = dur;
+        [c.layer addAnimation:kx forKey:@"PAnimJelly"];
+    }
+}
+
 static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
     CATransform3D t = (fabs(sx - 1.0) < 0.0005 && fabs(sy - 1.0) < 0.0005) ? CATransform3DIdentity : CATransform3DMakeScale(sx, sy, 1.0);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
-    for (UIView *v in PACCSwipeModuleViews(cv)) { CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey); v.layer.transform = (CATransform3DIsIdentity(t) ? t : CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, PACCStretchTy(v, midY, sy), 0))); }
+    for (UIView *v in PACCSwipeModuleViews(cv)) { CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey); if (PACCIsConn(v)) { PACCInnerSet(v, CATransform3DIsIdentity(t) ? 1.0 : ex); ex = 1.0; } v.layer.transform = (CATransform3DIsIdentity(t) ? t : CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, PACCStretchTy(v, midY, sy), 0))); }
 }
 
 // Live stretch while dragging is driven by a few short animations instead of a model transform on every touch event: glass (filter)
@@ -272,6 +284,7 @@ static void PACCAnimateModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
         if (cx < 0.5 || cx > 1.5) cx = 1.0;
         if (cy < 0.5 || cy > 1.5) cy = 1.0;
         CGFloat tx, ty; PACCCapStretch(v, sx, sy, &tx, &ty);
+        if (PACCIsConn(v)) { PACCInnerAnimX(v, tx, 0.14); tx = 1.0; cx = 1.0; }
         CABasicAnimation *ay = [CABasicAnimation animationWithKeyPath:@"transform.scale.y"];
         ay.fromValue = @(cy); ay.toValue = @(ty);
         CABasicAnimation *ax = [CABasicAnimation animationWithKeyPath:@"transform.scale.x"];
@@ -302,6 +315,11 @@ static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, fromY);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CGFloat bx, by; PACCCapStretch(v, fromX, fromY, &bx, &by);
+        if (PACCIsConn(v)) {
+            PACCInnerKeyX(v, @[@(bx), @(bx), @1.0], @[@0.0, @0.34, @1.0],
+                          @[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear], [CAMediaTimingFunction functionWithControlPoints:0.4 :0.0 :0.2 :1.0]], 0.70);
+            bx = 1.0;
+        }
         CGFloat bty = PACCStretchTy(v, midY, fromY);
         CAKeyframeAnimation *kt = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
         kt.values = @[@(bty), @(bty), @0.0];
@@ -327,6 +345,12 @@ static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CGFloat tsx, tsy; PACCCapStretch(v, sx, sy, &tsx, &tsy);
+        if (PACCIsConn(v)) {
+            PACCInnerKeyX(v, @[@1.0, @(tsx), @(tsx), @1.0], @[@0.0, @0.26, @0.40, @1.0],
+                          @[[CAMediaTimingFunction functionWithControlPoints:0.35 :0.0 :0.55 :1.0], [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
+                            [CAMediaTimingFunction functionWithControlPoints:0.4 :0.0 :0.2 :1.0]], 0.70);
+            tsx = 1.0;
+        }
         CGFloat tty = PACCStretchTy(v, midY, sy);
         CAKeyframeAnimation *kt = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
         kt.values = @[@0.0, @(tty), @(tty), @0.0];
@@ -658,7 +682,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     self.currentPage = (NSUInteger)target;
     gCurrentPage = target;
 
-    CGFloat jellyX = 1.0, jellyY = 1.0 + sSwipeAppliedStretch;
+    CGFloat jellyX = 1.0 - sSwipeAppliedStretch * 0.4, jellyY = 1.0 + sSwipeAppliedStretch;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     cv.layer.sublayerTransform = toSub;
