@@ -1687,7 +1687,7 @@ static BOOL PACBigApplyMaterial(UIView *card, UIView *fallback, CGFloat radius) 
         NSUInteger lseen = 0;
         while (lq.count && lseen++ < 80) {
             UIView *lv = lq.firstObject; [lq removeObjectAtIndex:0];
-            if ([NSStringFromClass(lv.class) isEqualToString:@"LGLiveBackdropView"]) { lv.hidden = YES; lv.alpha = 0.0; continue; }
+            if ([NSStringFromClass(lv.class) isEqualToString:@"LGLiveBackdropView"]) { [lv removeFromSuperview]; continue; }
             [lq addObjectsFromArray:lv.subviews];
         }
     }

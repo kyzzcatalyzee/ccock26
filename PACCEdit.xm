@@ -145,14 +145,16 @@ void PACCFreeResizeApplyFrame(void) {
     UIViewController *vc = gPACFreeVC;
     if (!vc || !gPACFreeMid.length) return;
     int kind = PACCBigKind(gPACFreeMid);
-    if (!kind && PACCLIQGlassOn()) {
+    static __weak UIView *sPACLGSwept;
+    if (!kind && PACCLIQGlassOn() && sPACLGSwept != v) {
+        sPACLGSwept = v;
         // the stock material (LGLiveBackdropView) must never show while the free frame is dragged: the glass is our own
         NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:v];
         NSUInteger seen = 0;
         while (q.count && seen++ < 80) {
             UIView *x = q.firstObject; [q removeObjectAtIndex:0];
             NSString *cn = NSStringFromClass(x.class);
-            if ([cn hasPrefix:@"LGLive"] || [cn containsString:@"LGLiveBackdrop"]) { x.hidden = YES; x.alpha = 0.0; continue; }
+            if ([cn hasPrefix:@"LGLive"] || [cn containsString:@"LGLiveBackdrop"]) { [x removeFromSuperview]; continue; }
             [q addObjectsFromArray:x.subviews];
         }
     }
@@ -1432,7 +1434,7 @@ static void PACLGRefilterIfNeeded(UIView *g) {
 }
 
 void PACBigFixLGRadius(UIView *g, CGFloat r) {
-    if (PACCLIQGlassOn()) { if (!g.hidden) g.hidden = YES; if (g.alpha > 0.01) g.alpha = 0.0; return; }
+    if (PACCLIQGlassOn()) { g.hidden = YES; [g removeFromSuperview]; return; }
     BOOL changed = fabs(g.layer.cornerRadius - r) > 0.5;
     if (changed) g.layer.cornerRadius = r;
     @try {
@@ -1488,7 +1490,14 @@ static void PACFixGlassRadius(UIView *g) {
         [chain appendFormat:@"%@ > ", n];
         if ([n isEqualToString:@"CCUIContentModuleContainerView"]) { module = a; break; }
     }
-    if (module && PACCLIQGlassOn()) { if (!g.hidden) g.hidden = YES; if (g.alpha > 0.01) g.alpha = 0.0; }
+    if (module && PACCLIQGlassOn()) {
+        // the stock material is removed for good; make sure our own glass sits in its host first
+        UIView *lgHost = g.superview;
+        if (lgHost && lgHost.bounds.size.width > 30.0 && lgHost.bounds.size.height > 30.0)
+            PACCLIQApplyGlassOwn(lgHost, MIN(floor(kPACCell * 0.5), MIN(lgHost.bounds.size.width, lgHost.bounds.size.height) * 0.5));
+        g.hidden = YES; [g removeFromSuperview];
+        return;
+    }
     CGSize gs = g.bounds.size;
     {
         // diagnostics: every distinct LiquidAss glass view seen under a module (why is the stock LG still there / why is no own glass made)
@@ -6620,17 +6629,32 @@ static void PACCC18HideExtraGlyphs(UIView *buttonView, BOOL hide) {
     }
 }
 
-// 0.8.160: the stock glyph comes back (centred) after a resize / relayout at 2x2 and bigger; keep it hidden while our CC18 icon exists
-static void PACEnforceCC18Glyph(UIViewController *m) {
-    if (!m) return;
-    UIView *bv = PACModuleButtonView(m.view);
-    if (!bv) return;
+// 0.8.160: the stock glyph comes back (centred) after a resize / relayout at 2x2 and bigger; keep it hidden while our CC18 icon exists.
+// Every button view that carries a CC18 icon is registered; a light timer re-hides the stock glyph on the big ones.
+static NSHashTable<UIView *> *sPACGlyphReg;
+static void PACEnforceGlyphBV(UIView *bv) {
+    if (!bv || !bv.window) return;
     NSString *gm = objc_getAssociatedObject(bv, kPACCC18MidKey);
     if (!gm.length) return;
     if (bv.bounds.size.height <= kPACCell * 1.2) return;
     if (![bv viewWithTag:9101] && ![bv viewWithTag:9102]) return;
-    for (UIView *sg in PACCompactGlyphHosts(bv)) if (sg.alpha > 0.01) sg.alpha = 0.0;
+    for (UIView *sg in PACCompactGlyphHosts(bv)) if (sg.alpha > 0.01 || !sg.hidden) { sg.alpha = 0.0; }
     PACCC18HideExtraGlyphs(bv, YES);
+}
+static void PACRegisterGlyphBV(UIView *bv) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sPACGlyphReg = [NSHashTable weakObjectsHashTable];
+        [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
+            if (PACCFreeResizeActive()) return;
+            for (UIView *v in sPACGlyphReg.allObjects) PACEnforceGlyphBV(v);
+        }];
+    });
+    [sPACGlyphReg addObject:bv];
+}
+static void PACEnforceCC18Glyph(UIViewController *m) {
+    if (!m) return;
+    PACEnforceGlyphBV(PACModuleButtonView(m.view));
 }
 
 static void PACCC18SetState(UIView *pv, NSString *stateName) {
@@ -6700,6 +6724,7 @@ static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded) 
     NSDictionary *info = (gCC18Glyphs && !expanded) ? PACCC18GlyphInfo(mid) : nil;
     BOOL sel = [buttonView isKindOfClass:UIControl.class] ? ((UIControl *)buttonView).selected : NO;
     objc_setAssociatedObject(buttonView, kPACCC18MidKey, info ? mid : nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    if (info) PACRegisterGlyphBV(buttonView);
     if (oldPkg && info[@"pkg"]) {
         NSString *wantState = sel ? info[@"on"] : info[@"off"];
         NSString *prevState = objc_getAssociatedObject(oldPkg, kPACCC18StateKey);

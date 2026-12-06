@@ -382,6 +382,13 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
         CGFloat blur = _blurOverride >= 0.0 ? _blurOverride : MAX(0.0, PACCLIQNumPref(@"ControlCenter.Blur", 1.0));
         NSString *want = [self wantedType];
         if ([self filterIsLive] && [_appliedType isEqualToString:want] && fabs(blur - _appliedBlur) < 0.01) return;
+        if (freeNow && [self filterIsLive]) {
+            // free resize: rebuilding the shader is the expensive part, so at most ~8 times a second
+            static CFTimeInterval lastRetype;
+            CFTimeInterval now = CACurrentMediaTime();
+            if (now - lastRetype < 0.12) return;
+            lastRetype = now;
+        }
 
         id glassFilter = PACCLIQMakeFilter(want);
         if (glassFilter) {

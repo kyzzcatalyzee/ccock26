@@ -195,14 +195,14 @@ static void PACCCapStretch(UIView *v, CGFloat sx, CGFloat sy, CGFloat *ox, CGFlo
     CGFloat k = 1.0;
     if (a > 0.0001 && h > 1.0) k = MIN(1.0, (((h > 300.0) ? kPACCMaxGrowthTall : kPACCMaxGrowthPerSide) * 2.0 / h) / a);
     *oy = 1.0 + a * k;
-    *ox = 1.0 - (1.0 - sx) * k;
+    (void)sx; *ox = 1.0;   // only longer, never narrower (no squashing)
 }
 
 // 0.8.160: rows are pushed apart so that, whatever the modules grow to (Music 4x7, Connectivity...), the clear gap between a module and
 // the module above it (that overlaps it horizontally) is at least kPACCStretchGap while stretched (kPACCBaseGap at rest, eased by the stretch amount).
-static const BOOL kPACCRowGapAnim = NO;
+static const BOOL kPACCRowGapAnim = YES;
 static const CGFloat kPACCBaseGap = 16.0;
-static const CGFloat kPACCStretchGap = 16.0;
+static const CGFloat kPACCStretchGap = 18.0;   // row gap while paging: 16 -> 18pt
 static NSInteger PACCStretchPage(UIView *v) {
     CGFloat stride = PageSpan();
     return stride > 1.0 ? (NSInteger)floor(v.center.y / stride) : 0;
@@ -658,7 +658,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     self.currentPage = (NSUInteger)target;
     gCurrentPage = target;
 
-    CGFloat jellyX = 1.0 - sSwipeAppliedStretch * 0.4, jellyY = 1.0 + sSwipeAppliedStretch;
+    CGFloat jellyX = 1.0, jellyY = 1.0 + sSwipeAppliedStretch;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     cv.layer.sublayerTransform = toSub;
