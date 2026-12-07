@@ -6811,6 +6811,26 @@ static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback) {
     return MIN(r, MIN(host.bounds.size.width, host.bounds.size.height) * 0.5);
 }
 
+// 0.8.160: every view that fills a module and clips must use the module's own radius, otherwise a bigger ancestor radius cuts the corners of the card.
+static void PACSyncClipRadii(UIView *mod) {
+    CGFloat R = mod.layer.cornerRadius;
+    if (R < 1.0) return;
+    CGSize ms = mod.bounds.size;
+    if (ms.width < 30.0 || ms.height < 30.0) return;
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithArray:mod.subviews];
+    NSUInteger seen = 0;
+    while (q.count && seen++ < 150) {
+        UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+        if ([NSStringFromClass(v.class) hasPrefix:@"LG"]) continue;
+        if (fabs(v.bounds.size.width - ms.width) < 8.0 && fabs(v.bounds.size.height - ms.height) < 8.0 &&
+            v.layer.cornerRadius > 1.0 && fabs(v.layer.cornerRadius - R) > 0.5) {
+            v.layer.cornerRadius = R;
+            v.layer.cornerCurve = kCACornerCurveContinuous;
+        }
+        [q addObjectsFromArray:v.subviews];
+    }
+}
+
 static void PACSweepLG(void) {
     if (!PACCLIQGlassOn() || PACCFreeResizeActive()) return;
     // the CC window is not always the key window: look at every window that hosts the overlay
@@ -6831,6 +6851,7 @@ static void PACSweepLG(void) {
     NSUInteger seen = 0;
     while (q.count && seen++ < 8000) {
         UIView *x = q.firstObject; [q removeObjectAtIndex:0];
+        if ([NSStringFromClass(x.class) isEqualToString:@"CCUIContentModuleContainerView"]) PACSyncClipRadii(x);
         if ([NSStringFromClass(x.class) hasPrefix:@"LGLive"]) {
             UIView *h = x.superview;
             if (h && h.bounds.size.width > 30.0 && h.bounds.size.height > 30.0)

@@ -1922,7 +1922,7 @@ static UIView *PACBigMakeRoutePicker(void) {
     _blur.layer.cornerCurve = kCACornerCurveContinuous;
     _blur.clipsToBounds = YES;
     PACBigApplyMaterial(self, _blur, self.layer.cornerRadius);
-    if (wide42 && !self.standalone) {
+    if ((wide42 || (w < 260.0 && h >= 120.0)) && !self.standalone) {   // 0.8.160: 2x2 tile too: every clipping ancestor gets the card radius
         CGSize cs = self.bounds.size;
         int up = 0;
         for (UIView *p = self; p && up < 5; p = p.superview, up++) {
