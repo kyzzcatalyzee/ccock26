@@ -446,13 +446,13 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
 
     CGFloat maxAlpha = MAX(0.0, MIN(1.0, PACCLIQNumPref(@"ControlCenter.SpecularOpacity", 0.85)));
     CGFloat fres = MAX(0.0, MIN(1.0, PACCLIQNumPref(@"Renderer.FresnelGlareStrength", 0.5)));
-    CGFloat glare = fres * 0.312 * maxAlpha;
+    CGFloat glare = MIN(1.0, fres * 0.50 * maxAlpha);
     id clear = (id)UIColor.clearColor.CGColor;
-    const CGFloat edgeW = 1.3, specW = 0.85, inset = 0.90;
+    const CGFloat edgeW = 1.0, specW = 0.85, inset = 1.0;
 
     if (!_fresnelLayer) {
         _fresnelLayer = [CAGradientLayer layer];
-        _fresnelLayer.locations = @[@0.0, @0.035, @0.09, @0.18, @0.28, @0.72, @0.82, @0.91, @0.965, @1.0];
+        _fresnelLayer.locations = @[@0.0, @0.05, @0.13, @0.25, @0.40, @0.60, @0.75, @0.87, @0.95, @1.0];
         [self.layer insertSublayer:_fresnelLayer atIndex:0];
     }
     if (!_darkLayer) {
@@ -467,7 +467,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     }
     if (!_specLayer) {
         _specLayer = [CAGradientLayer layer];
-        _specLayer.locations = @[@0.0, @0.055, @0.12, @0.88, @0.945, @1.0];
+        _specLayer.locations = @[@0.0, @0.10, @0.24, @0.76, @0.90, @1.0];
         _specMask = [CAShapeLayer layer];
         _specMask.backgroundColor = UIColor.clearColor.CGColor;
         _specMask.borderColor = UIColor.whiteColor.CGColor;
@@ -491,12 +491,12 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
             (id)[UIColor colorWithWhite:1 alpha:glare * 0.55].CGColor,
             (id)[UIColor colorWithWhite:1 alpha:glare].CGColor];
         _darkLayer.colors = @[
+            (id)[UIColor colorWithWhite:0 alpha:0.36].CGColor,
             (id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,
-            (id)[UIColor colorWithWhite:0 alpha:0.58].CGColor,
-            (id)[UIColor colorWithWhite:0 alpha:0.72].CGColor,
-            (id)[UIColor colorWithWhite:0 alpha:0.72].CGColor,
-            (id)[UIColor colorWithWhite:0 alpha:0.58].CGColor,
-            (id)[UIColor colorWithWhite:0 alpha:0.46].CGColor];
+            (id)[UIColor colorWithWhite:0 alpha:0.48].CGColor,
+            (id)[UIColor colorWithWhite:0 alpha:0.48].CGColor,
+            (id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,
+            (id)[UIColor colorWithWhite:0 alpha:0.38].CGColor];
         if (ios27) {
             static const CGFloat stops[12] = {0.12, 0.25, 0.42, 0.62, 0.82, 0.95, 0.95, 0.82, 0.62, 0.42, 0.25, 0.12};
             NSMutableArray *cols = [NSMutableArray array], *locs = [NSMutableArray array];
@@ -507,13 +507,13 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
             _specLayer.colors = cols;
             _specLayer.locations = locs;
         } else {
-            _specLayer.locations = @[@0.0, @0.055, @0.12, @0.88, @0.945, @1.0];
+            _specLayer.locations = @[@0.0, @0.10, @0.24, @0.76, @0.90, @1.0];
             _specLayer.colors = @[
-                (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.45].CGColor,
-                (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.20].CGColor,
+                (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.50].CGColor,
+                (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.26].CGColor,
                 clear, clear,
-                (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.20].CGColor,
-                (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.45].CGColor];
+                (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.26].CGColor,
+                (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.50].CGColor];
         }
         _appliedMode = 2; _appliedOpacity = maxAlpha; _appliedFresnel = fres;
     }
@@ -826,7 +826,7 @@ BOOL PACCLIQStyleRim(CAGradientLayer *g) {
                      clear, clear,
                      (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.4].CGColor,
                      (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.9].CGColor];
-        g.locations = @[@0.0, @0.055, @0.12, @0.88, @0.945, @1.0];
+        g.locations = @[@0.0, @0.10, @0.24, @0.76, @0.90, @1.0];
         g.startPoint = CGPointMake(0.5 + dx, 0.0); g.endPoint = CGPointMake(0.5 - dx, 1.0);
     }
     return YES;
@@ -838,12 +838,12 @@ BOOL PACCLIQStyleDarkEdge(CAGradientLayer *g) {
     int mode = PACCLIQSpecularMode();
     g.hidden = (mode != 2);
     if (mode != 2) return YES;
-    g.colors = @[(id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.58].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.72].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.72].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.58].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.46].CGColor];
+    g.colors = @[(id)[UIColor colorWithWhite:0 alpha:0.36].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.48].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.48].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.38].CGColor];
     g.locations = @[@0.0, @0.15, @0.30, @0.70, @0.85, @1.0];
     CGFloat dx = PACCLIQSpecularIOS27() ? 0.0 : cos(-3.0 * M_PI / 4.0) * 0.25;
     g.startPoint = CGPointMake(0.5 + dx, 0.0); g.endPoint = CGPointMake(0.5 - dx, 1.0);

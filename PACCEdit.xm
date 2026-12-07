@@ -281,6 +281,7 @@ static UIView *PACModuleButtonView(UIView *moduleView);
 static NSArray<UIView *> *PACCompactGlyphHosts(UIView *view);
 static void PACEnforceCC18Glyph(UIViewController *m);
 static void PACStartLGSweeper(void);
+static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback);
 static void PACLayoutModuleIcon(UIViewController *m);
 static void PACRestoreModuleIcon(UIViewController *m);
 static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h);
@@ -1496,7 +1497,7 @@ static void PACFixGlassRadius(UIView *g) {
         // the stock material is removed for good; make sure our own glass sits in its host first
         UIView *lgHost = g.superview;
         if (lgHost && lgHost.bounds.size.width > 30.0 && lgHost.bounds.size.height > 30.0)
-            PACCLIQApplyGlassOwn(lgHost, MIN(floor(kPACCell * 0.5), MIN(lgHost.bounds.size.width, lgHost.bounds.size.height) * 0.5));
+            PACCLIQApplyGlassOwn(lgHost, PACOwnGlassRadius(lgHost, floor(kPACCell * 0.5)));
         g.hidden = YES; [g removeFromSuperview];
         return;
     }
@@ -1538,7 +1539,7 @@ static void PACFixGlassRadius(UIView *g) {
     if (!panel && PACCLIQGlassOn() && g.superview &&
         fabs(g.frame.origin.x) < 2.0 && fabs(g.frame.origin.y) < 2.0 &&
         fabs(g.frame.size.width - g.superview.bounds.size.width) < 3.0 && fabs(g.frame.size.height - g.superview.bounds.size.height) < 3.0) {
-        BOOL live = PACCLIQApplyGlassOwn(g.superview, r);
+        BOOL live = PACCLIQApplyGlassOwn(g.superview, PACOwnGlassRadius(g.superview, r));
         if (!g.hidden) g.hidden = YES;
         if (g.alpha > 0.01) g.alpha = 0.0;
         {
@@ -6669,7 +6670,7 @@ static void PACEnforceGlyphBV(UIView *bv) {
             if ([NSStringFromClass(x.class) hasPrefix:@"LGLive"]) {
                 UIView *h = x.superview;
                 if (h && h.bounds.size.width > 30.0 && h.bounds.size.height > 30.0)
-                    PACCLIQApplyGlassOwn(h, MIN(floor(kPACCell * 0.5), MIN(h.bounds.size.width, h.bounds.size.height) * 0.5));
+                    PACCLIQApplyGlassOwn(h, PACOwnGlassRadius(h, floor(kPACCell * 0.5)));
                 [x removeFromSuperview];
                 continue;
             }
@@ -6712,20 +6713,32 @@ static void PACRegisterGlyphBV(UIView *bv) {
 }
 // 0.8.160: safety net for modules whose LiquidAss glass is not reached by the layout hook (sliders, ...): every 0.3 s the module collection is
 // scanned and every LGLiveBackdropView is removed; our own glass takes its place in the same host.
+// 0.8.160: the own glass must use the radius the module itself is clipped with (PACRadiusForMid: 30 for Music 4x2, else min(37, half)); a fixed 37 gave a different specular radius on 4x2/2x4.
+static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback) {
+    CGFloat r = fallback;
+    for (UIView *a = host; a; a = a.superview) {
+        if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
+            if (a.layer.cornerRadius > 1.0) r = a.layer.cornerRadius;
+            break;
+        }
+    }
+    return MIN(r, MIN(host.bounds.size.width, host.bounds.size.height) * 0.5);
+}
+
 static void PACSweepLG(void) {
     if (!PACCLIQGlassOn() || PACCFreeResizeActive()) return;
     UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
     if (!ov || !ov.view.window) return;
-    UIView *root = ModuleCollection(ov).view;
+    UIView *root = ov.view;
     if (!root) return;
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:root];
     NSUInteger seen = 0;
-    while (q.count && seen++ < 600) {
+    while (q.count && seen++ < 6000) {
         UIView *x = q.firstObject; [q removeObjectAtIndex:0];
         if ([NSStringFromClass(x.class) hasPrefix:@"LGLive"]) {
             UIView *h = x.superview;
             if (h && h.bounds.size.width > 30.0 && h.bounds.size.height > 30.0)
-                PACCLIQApplyGlassOwn(h, MIN(floor(kPACCell * 0.5), MIN(h.bounds.size.width, h.bounds.size.height) * 0.5));
+                PACCLIQApplyGlassOwn(h, PACOwnGlassRadius(h, floor(kPACCell * 0.5)));
             [x removeFromSuperview];
             continue;
         }
