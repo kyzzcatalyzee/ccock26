@@ -489,7 +489,6 @@ BOOL gPACCRevealAll = NO;
     CGFloat margin = 22;
     plus.frame = CGRectMake(margin, (CGRectGetHeight(host.bounds) - btnSize) / 2, btnSize, btnSize);
     power.frame = CGRectMake(CGRectGetWidth(host.bounds) - margin - btnSize, (CGRectGetHeight(host.bounds) - btnSize) / 2, btnSize, btnSize);
-    if (PACCLIQGlassOn()) { PACCLIQApplyGlassOwn(plus, btnSize * 0.5); PACCLIQApplyGlassOwn(power, btnSize * 0.5); }
     plus.layer.cornerRadius = btnSize * 0.5; power.layer.cornerRadius = btnSize * 0.5;
     [overlay.view bringSubviewToFront:host];
 }

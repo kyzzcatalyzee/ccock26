@@ -1200,6 +1200,7 @@ static BOOL PACBigVPNActive(void) {
     CGFloat bw = cmin * 1.15;
     CGFloat bh = cmin * 0.93;
     CGFloat pdx = CGRectGetMidX(mf) - CGRectGetMidX(cf), pdy = CGRectGetMidY(mf) - CGRectGetMidY(cf);
+    pdy = [card.key isEqualToString:@"bt"] ? MIN(pdy, -44.0) : MAX(pdy, 44.0);   // a short menu still makes the blob travel (Wi-Fi/AirDrop down, Bluetooth up)
     CGRect pull = CGRectMake(CGRectGetMidX(cf) + pdx * 0.5 - bw * 0.5, CGRectGetMidY(cf) + pdy * 0.5 + (pdy < 0.0 ? -8.0 : 8.0) - bh * 0.5, bw, bh);
     CGRect U = CGRectInset(CGRectUnion(CGRectUnion(cf, pull), CGRectUnion(mf, over)), -6.0, -6.0);
     CGPoint uo = U.origin;
@@ -1351,6 +1352,7 @@ static BOOL PACBigVPNActive(void) {
     CGFloat bw = dmin * 1.15;
     CGFloat bh = dmin * 0.93;
     CGFloat pdx = CGRectGetMidX(mf) - CGRectGetMidX(cfr), pdy = CGRectGetMidY(mf) - CGRectGetMidY(cfr);
+    pdy = [card.key isEqualToString:@"bt"] ? MIN(pdy, -44.0) : MAX(pdy, 44.0);   // a short menu still makes the blob travel (Wi-Fi/AirDrop down, Bluetooth up)
     CGRect pull = CGRectMake(CGRectGetMidX(cfr) + pdx * 0.5 - bw * 0.5, CGRectGetMidY(cfr) + pdy * 0.5 + (pdy < 0.0 ? -8.0 : 8.0) - bh * 0.5, bw, bh);
     CGFloat endRad = menu.layer.cornerRadius;
     if (endRad < 1.0) endRad = 31.0;
@@ -1448,11 +1450,11 @@ static BOOL PACBigVPNActive(void) {
     NSUInteger pills = (hasTop ? 1 : 0) + bottomKeys.count;
     CGFloat gap = 12.0;
     CGFloat cw = (S.width - gap) / 2.0;
-    CGFloat cardW = MIN(cw, 160.0);   // Connectivity boxes are 160pt wide
+    CGFloat cardW = cw;   // two boxes + the 12pt gap line up with the pills
     CGFloat ph = MAX(52.0, MIN(70.0, S.height * 0.135));
     NSUInteger totalRows = cardRows + pills;
     CGFloat ch = cardRows ? (S.height - pills * ph - gap * (totalRows - 1)) / cardRows : 0;
-    ch = MIN(ch, 160.0);   // Connectivity boxes: 160pt tall
+    ch = MIN(ch, 166.0);   // Connectivity boxes: 160pt boxes drawn ~4% bigger -> 166pt, so the outer edges line up with the pills
     if (ch < 60.0) { ph = 52.0; ch = MAX(52.0, cardRows ? (S.height - pills * ph - gap * (totalRows - 1)) / cardRows : 0); }
     CGFloat usedH = ph * pills + ch * cardRows + gap * (totalRows - 1);
     CGFloat y0 = MAX(0, (S.height - usedH) * 0.5);

@@ -280,6 +280,7 @@ static NSArray<NSString *> *PACProviderOrderedIdentifiers(void);
 static UIView *PACModuleButtonView(UIView *moduleView);
 static NSArray<UIView *> *PACCompactGlyphHosts(UIView *view);
 static void PACEnforceCC18Glyph(UIViewController *m);
+static void PACStartLGSweeper(void);
 static void PACLayoutModuleIcon(UIViewController *m);
 static void PACRestoreModuleIcon(UIViewController *m);
 static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h);
@@ -1478,6 +1479,7 @@ void PACBigRefreshLG(UIView *root) {
 
 static void PACFixGlassRadius(UIView *g) {
     if (!PACCLIQIsActive()) return;
+    PACStartLGSweeper();
     for (UIView *a = g.superview; a; a = a.superview) {
         NSString *an = NSStringFromClass(a.class);
         if ([an isEqualToString:@"PACBigCard"] || [an isEqualToString:@"PACBigMusic"] || [an isEqualToString:@"PACBigConn"] || [an isEqualToString:@"PACBigToggle"]) { PACBigFixLGRadius(g, a.layer.cornerRadius); return; }
@@ -6697,6 +6699,7 @@ static void PACEnforceGlyphBV(UIView *bv) {
     PACCC18HideExtraGlyphs(bv, YES);
 }
 static void PACRegisterGlyphBV(UIView *bv) {
+    PACStartLGSweeper();
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         sPACGlyphReg = [NSHashTable weakObjectsHashTable];
@@ -6706,6 +6709,34 @@ static void PACRegisterGlyphBV(UIView *bv) {
         }];
     });
     [sPACGlyphReg addObject:bv];
+}
+// 0.8.160: safety net for modules whose LiquidAss glass is not reached by the layout hook (sliders, ...): every 0.3 s the module collection is
+// scanned and every LGLiveBackdropView is removed; our own glass takes its place in the same host.
+static void PACSweepLG(void) {
+    if (!PACCLIQGlassOn() || PACCFreeResizeActive()) return;
+    UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
+    if (!ov || !ov.view.window) return;
+    UIView *root = ModuleCollection(ov).view;
+    if (!root) return;
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:root];
+    NSUInteger seen = 0;
+    while (q.count && seen++ < 600) {
+        UIView *x = q.firstObject; [q removeObjectAtIndex:0];
+        if ([NSStringFromClass(x.class) hasPrefix:@"LGLive"]) {
+            UIView *h = x.superview;
+            if (h && h.bounds.size.width > 30.0 && h.bounds.size.height > 30.0)
+                PACCLIQApplyGlassOwn(h, MIN(floor(kPACCell * 0.5), MIN(h.bounds.size.width, h.bounds.size.height) * 0.5));
+            [x removeFromSuperview];
+            continue;
+        }
+        [q addObjectsFromArray:x.subviews];
+    }
+}
+static void PACStartLGSweeper(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        [NSTimer scheduledTimerWithTimeInterval:0.3 repeats:YES block:^(NSTimer *t) { PACSweepLG(); }];
+    });
 }
 static void PACEnforceCC18Glyph(UIViewController *m) {
     if (!m) return;
