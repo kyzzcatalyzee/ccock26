@@ -124,6 +124,7 @@ BOOL PACCLIQGlassOn(void);
 BOOL PACCLIQViewHasLG(UIView *host);
 BOOL PACCLIQApplyGlass(UIView *host, CGFloat radius);
 BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius);
+void PACCLIQSuppressEdgesIn(UIView *root, NSTimeInterval dur);
 void PACCLIQSetFixedBlur(UIView *host, CGFloat blur);
 void PACCBigBlurView(UIView *v, CGFloat from, CGFloat to, CFTimeInterval dur, BOOL clearAtEnd);
 void PACBigFixLGRadius(UIView *g, CGFloat r);

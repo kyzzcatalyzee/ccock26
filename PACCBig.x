@@ -2031,8 +2031,8 @@ static UIView *PACBigMakeRoutePicker(void) {
         _art.frame = CGRectMake(wp, wp, a, a);
         _art.layer.cornerRadius = 14.0 * sc + 5.0;
         CGFloat x = wp + a + wp, tw = w - x - wp;
-        CGFloat d = round(38.0 * sc);
-        _airBg.frame = CGRectMake(w - wp - d, wp, d, d);
+        CGFloat d = round(43.0 * sc);   // 0.8.160: iOS reference airplay button is bigger (0.125 w)
+        _airBg.frame = CGRectMake(w - wp - d, round(h * 0.225 - d * 0.5), d, d);
         _airBg.layer.cornerRadius = d * 0.5;
         UIImageSymbolConfiguration *ac = [UIImageSymbolConfiguration configurationWithPointSize:d * 0.4 weight:UIImageSymbolWeightMedium];
         UIImage *ai = [UIImage systemImageNamed:@"airplayaudio" withConfiguration:ac] ?: [UIImage systemImageNamed:@"airplay.audio" withConfiguration:ac];
@@ -2040,26 +2040,30 @@ static UIView *PACBigMakeRoutePicker(void) {
         _airIcon.frame = _airBg.bounds;
         _route.frame = _airBg.frame;
         [self bringSubviewToFront:_route];
-        _title.font = [UIFont systemFontOfSize:16.0 * sc weight:UIFontWeightBold];
+        _title.font = [UIFont systemFontOfSize:18.0 * sc weight:UIFontWeightBold];
         _artist.font = [UIFont systemFontOfSize:14.0 * sc weight:UIFontWeightRegular];
         _artist.hidden = NO;
         CGFloat textW = tw - d - 6.0 * sc;
-        _title.frame = CGRectMake(x, wp + 2.0 * sc, textW, 20.0 * sc);
-        _artist.frame = CGRectMake(x, wp + 22.0 * sc, textW, 18.0 * sc);
+        // 0.8.160: title sits lower like iOS (centre at 0.27 h); artist directly below
+        CGFloat tlh = ceil(_title.font.lineHeight);
+        _title.frame = CGRectMake(x, round(h * 0.27 - tlh * 0.5), textW, tlh);
+        _artist.frame = CGRectMake(x, CGRectGetMaxY(_title.frame), textW, 18.0 * sc);
         CGFloat seekY = h - wp - 36.0 * sc;
         _seek.frame = CGRectMake(x, seekY, tw, 24.0);
         _elapsed.frame = CGRectMake(x, seekY + 22.0, 80.0, 14.0);
         _remaining.frame = CGRectMake(x + tw - 80.0, seekY + 22.0, 80.0, 14.0);
         CGFloat bw = 38.0 * sc, pbw = 46.0 * sc;
-        CGFloat cy = (wp + 42.0 * sc + seekY) * 0.5 + 2.0 * sc;
+        CGFloat cy = round(h * 0.583);   // iOS reference: transport row centre at 0.583 h
         CGFloat mx = x + tw * 0.5;
         CGFloat step = MIN(tw * 0.32, bw * 2.0);
         _prev.frame = CGRectMake(mx - step - bw * 0.5, cy - bw * 0.5, bw, bw);
         _play.frame = CGRectMake(mx - pbw * 0.5, cy - pbw * 0.5, pbw, pbw);
         _next.frame = CGRectMake(mx + step - bw * 0.5, cy - bw * 0.5, bw, bw);
-        [self setSymbol:@"backward.fill" size:17.0 * sc on:_prev];
+        [self setSymbol:@"backward.fill" size:19.0 * sc on:_prev];
         [self setSymbol:_playing ? @"pause.fill" : @"play.fill" size:28.0 * sc on:_play];
-        [self setSymbol:@"forward.fill" size:17.0 * sc on:_next];
+        [self setSymbol:@"forward.fill" size:19.0 * sc on:_next];
+        // iOS: prev/next are dimmed while nothing is playing
+        _prev.alpha = _next.alpha = _playing ? 1.0 : 0.38;
         _pill.hidden = YES;
         return;
     }

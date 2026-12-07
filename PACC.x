@@ -220,8 +220,8 @@ UIView *PACCModuleAncestor(UIView *view) {
 CGFloat PACCModuleCornerRadius(CGSize size) {
     CGFloat minimum = MIN(size.width, size.height);
     if (minimum <= 0.0) return 0.0;
-    // 0.8.160: every 2x2 module uses the Connectivity box radius
-    if (fabs(size.width - size.height) <= 3.0 && minimum > 120.0 && minimum < 190.0) return 33.0;
+    // 0.8.160: every 2x2 module (incl. Connectivity / Music 2x2) uses radius 28
+    if (fabs(size.width - size.height) <= 3.0 && minimum > 120.0 && minimum < 190.0) return 28.0;
 
     if (gCircularModulesEnabled) {
         CGFloat r = minimum * 0.5;

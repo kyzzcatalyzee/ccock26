@@ -208,7 +208,8 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     NSString *_appliedType;
     CGFloat _appliedScale, _appliedBlur;
     int _appliedMode;
-    BOOL _appliedIOS27, _appliedWide;
+    BOOL _appliedIOS27, _appliedWide, _suppressed;
+    NSUInteger _supTok;
     CGFloat _appliedOpacity, _appliedFresnel;
     BOOL _specHidden;
 }
@@ -421,8 +422,22 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     CGFloat radius = MIN(self.glassCornerRadius, shortest * 0.5);
     BOOL circle = radius >= shortest * 0.5 - 1.5;
     (void)circle;
-    // 0.8.160: the module itself is clipped with a continuous curve; a circular edge line fell outside that clip at the round ends (dark line vanished)
     NSString *curve = kCACornerCurveContinuous;
+    // 0.8.160: take radius + curve from the view that really clips this glass (module container), otherwise the edge line falls outside the clip at the round ends
+    for (UIView *a = self.superview; a; a = a.superview) {
+        if (a.layer.masksToBounds && a.layer.cornerRadius > 1.0 &&
+            fabs(a.bounds.size.width - rect.size.width) < 4.0 && fabs(a.bounds.size.height - rect.size.height) < 4.0) {
+            radius = MIN(a.layer.cornerRadius, shortest * 0.5);
+            curve = a.layer.cornerCurve ?: kCACornerCurveContinuous;
+            break;
+        }
+        if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) break;
+    }
+    if (_suppressed) {
+        _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
+        _edgeLayer.hidden = YES;
+        return;
+    }
 
     if (mode == 0 || !PACCLIQShouldGlass()) {
         _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
@@ -519,7 +534,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
                 (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.26].CGColor,
                 (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.50].CGColor];
         }
-        if (wide) {
+        {   // every module: dark edge line on the left/right sides
             _darkLayer.locations = @[@0.0, @0.12, @0.30, @0.70, @0.88, @1.0];
             _darkLayer.colors = @[
                 (id)[UIColor colorWithWhite:0 alpha:0.52].CGColor,
@@ -537,9 +552,11 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     _fresnelLayer.hidden = fres <= 0.001;
     _fresnelLayer.frame = rect; _fresnelLayer.cornerRadius = radius; _fresnelLayer.cornerCurve = curve; _fresnelLayer.masksToBounds = YES;
     _darkLayer.hidden = NO;
-    _darkLayer.frame = rect;
-    _darkMask.frame = CGRectMake(0, 0, rect.size.width, rect.size.height);
-    _darkMask.cornerRadius = radius; _darkMask.cornerCurve = curve;
+    // inset by 0.4 pt so the antialiased clip edge does not eat the 1 pt line at the curves
+    CGRect dr = CGRectInset(rect, 0.4, 0.4);
+    _darkLayer.frame = dr;
+    _darkMask.frame = CGRectMake(0, 0, dr.size.width, dr.size.height);
+    _darkMask.cornerRadius = MAX(0.0, radius - 0.4); _darkMask.cornerCurve = curve;
     _specLayer.hidden = NO;
     _specLayer.frame = sr;
     _specMask.frame = CGRectMake(0, 0, sr.size.width, sr.size.height);
@@ -549,10 +566,29 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     _fresnelLayer.startPoint = CGPointMake(0.5 + dx * 0.4, 0.0); _fresnelLayer.endPoint = CGPointMake(0.5 - dx * 0.4, 1.0);
     if (ios27) { _specLayer.startPoint = CGPointMake(0.0, 0.5); _specLayer.endPoint = CGPointMake(1.0, 0.5); _fresnelLayer.hidden = YES; }
     else { _specLayer.startPoint = CGPointMake(0.5 + dx, 0.0); _specLayer.endPoint = CGPointMake(0.5 - dx, 1.0); }
-    if (wide) {
-        _darkLayer.startPoint = CGPointMake(0.0, 0.5); _darkLayer.endPoint = CGPointMake(1.0, 0.5);
-    }
+    _darkLayer.startPoint = CGPointMake(0.0, 0.5); _darkLayer.endPoint = CGPointMake(1.0, 0.5);
     [CATransaction commit];
+}
+
+// 0.8.160: while the module is stretched by a paging swipe the edge lines (sublayers) would scale with the module transform but the glass (filter) does not: hide them until it settles
+- (void)pacSuppressFor:(NSTimeInterval)dur {
+    _suppressed = YES;
+    NSUInteger tok = ++_supTok;
+    _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
+    _edgeLayer.hidden = YES;
+    __weak PACCLIQGlassView *ws = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dur * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        PACCLIQGlassView *g = ws;
+        if (!g || g->_supTok != tok) return;
+        g->_suppressed = NO;
+        [g updateSpecularLayers];
+        for (CALayer *l in @[g->_specLayer ?: (id)NSNull.null, g->_darkLayer ?: (id)NSNull.null, g->_fresnelLayer ?: (id)NSNull.null]) {
+            if (![l isKindOfClass:CALayer.class] || l.hidden) continue;
+            CABasicAnimation *fa = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            fa.fromValue = @0.0; fa.toValue = @(l.opacity); fa.duration = 0.18;
+            [l addAnimation:fa forKey:@"pac.edgefade"];
+        }
+    });
 }
 
 - (void)forceReapply {
@@ -855,14 +891,24 @@ BOOL PACCLIQStyleDarkEdge(CAGradientLayer *g) {
     int mode = PACCLIQSpecularMode();
     g.hidden = (mode != 2);
     if (mode != 2) return YES;
-    g.colors = @[(id)[UIColor colorWithWhite:0 alpha:0.36].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.48].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.48].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,
-                 (id)[UIColor colorWithWhite:0 alpha:0.38].CGColor];
-    g.locations = @[@0.0, @0.15, @0.30, @0.70, @0.85, @1.0];
-    CGFloat dx = PACCLIQSpecularIOS27() ? 0.0 : cos(-3.0 * M_PI / 4.0) * 0.25;
-    g.startPoint = CGPointMake(0.5 + dx, 0.0); g.endPoint = CGPointMake(0.5 - dx, 1.0);
+    g.colors = @[(id)[UIColor colorWithWhite:0 alpha:0.52].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.44].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.22].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.22].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.44].CGColor,
+                 (id)[UIColor colorWithWhite:0 alpha:0.52].CGColor];
+    g.locations = @[@0.0, @0.12, @0.30, @0.70, @0.88, @1.0];
+    g.startPoint = CGPointMake(0.0, 0.5); g.endPoint = CGPointMake(1.0, 0.5);
     return YES;
+}
+
+void PACCLIQSuppressEdgesIn(UIView *root, NSTimeInterval dur) {
+    if (!root) return;
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:root];
+    NSUInteger seen = 0;
+    while (q.count && seen++ < 300) {
+        UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+        if ([v isKindOfClass:PACCLIQGlassView.class]) { [(PACCLIQGlassView *)v pacSuppressFor:dur]; }
+        [q addObjectsFromArray:v.subviews];
+    }
 }

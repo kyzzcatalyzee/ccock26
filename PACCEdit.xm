@@ -1407,7 +1407,7 @@ static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h) {
     if (PACCLIQIsActive()) {
         CGFloat mn = MIN(widthPt, heightPt), mx = MAX(widthPt, heightPt);
         (void)mx;
-        if (w == 2 && h == 2) return 33.0;   // same radius as the Connectivity boxes
+        if (w == 2 && h == 2) return 28.0;   // every 2x2 module
         return MIN(floor(kPACCell * 0.5), floor(mn * 0.5));
     }
 
@@ -1614,6 +1614,7 @@ static void PACInstallGlassFix(void) {
     done = YES;
     PACSwizzleAfter(glass, @selector(layoutSubviews), ^(UIView *v) { PACFixGlassRadius(v); });
     PACSwizzleAfter(glass, NSSelectorFromString(@"updateSpecular"), ^(UIView *v) { PACFixGlassRadius(v); });
+    PACSwizzleAfter(glass, @selector(didMoveToWindow), ^(UIView *v) { if (v.window) PACFixGlassRadius(v); });
     for (NSString *cn in @[@"CCUIContentModuleContentContainerView", @"CCUIContentModuleContentContainer"]) {
         Class c = NSClassFromString(cn);
         if (c) PACSwizzleAfter(c, @selector(layoutSubviews), ^(UIView *v) { PACFixGlassIn(v); });
@@ -6791,13 +6792,23 @@ static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback) {
 
 static void PACSweepLG(void) {
     if (!PACCLIQGlassOn() || PACCFreeResizeActive()) return;
-    UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
-    if (!ov || !ov.view.window) return;
-    UIView *root = ov.view;
-    if (!root) return;
-    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:root];
+    // the CC window is not always the key window: look at every window that hosts the overlay
+    NSMutableArray<UIView *> *roots = [NSMutableArray array];
+    NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
+    UIWindow *kw = UIApplication.sharedApplication.keyWindow;
+    if (kw) [wins addObject:kw];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    for (UIWindow *w in UIApplication.sharedApplication.windows) if (![wins containsObject:w]) [wins addObject:w];
+#pragma clang diagnostic pop
+    for (UIWindow *w in wins) {
+        UIViewController *ovw = OverlayIn(w.rootViewController);
+        if (ovw && ovw.view.window) [roots addObject:ovw.view];
+    }
+    if (!roots.count) return;
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithArray:roots];
     NSUInteger seen = 0;
-    while (q.count && seen++ < 6000) {
+    while (q.count && seen++ < 8000) {
         UIView *x = q.firstObject; [q removeObjectAtIndex:0];
         if ([NSStringFromClass(x.class) hasPrefix:@"LGLive"]) {
             UIView *h = x.superview;
