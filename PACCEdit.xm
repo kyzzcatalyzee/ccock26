@@ -1606,6 +1606,25 @@ static void PACSwizzleAfter(Class c, SEL sel, void (^after)(UIView *)) {
     if (!class_addMethod(c, sel, repl, method_getTypeEncoding(m))) method_setImplementation(m, repl);
 }
 
+// 0.8.160: reject the LiquidAss material at the source: an LGLiveBackdropView that is added anywhere inside the Control Center is neutralised right
+// away (own PACCLIQ glass takes its host, the view is hidden at once and removed), so it never has a chance to be drawn.
+static void PACRejectLG(UIView *v) {
+    if (!v.superview || !PACCLIQGlassOn()) return;
+    BOOL inCC = NO;
+    for (UIView *a = v.superview; a; a = a.superview) {
+        NSString *n = NSStringFromClass(a.class);
+        if ([n hasPrefix:@"CCUI"] || [n hasPrefix:@"PACBig"] || [n hasPrefix:@"CC"] ) { inCC = YES; break; }
+    }
+    if (!inCC) return;
+    PACStartLGSweeper();
+    UIView *host = v.superview;
+    if (host.bounds.size.width > 30.0 && host.bounds.size.height > 30.0)
+        PACCLIQApplyGlassOwn(host, PACOwnGlassRadius(host, floor(kPACCell * 0.5)));
+    v.hidden = YES; v.alpha = 0.0;
+    __weak UIView *wv = v;
+    dispatch_async(dispatch_get_main_queue(), ^{ [wv removeFromSuperview]; });
+}
+
 static void PACInstallGlassFix(void) {
     static BOOL done = NO;
     if (done) return;
@@ -1615,6 +1634,8 @@ static void PACInstallGlassFix(void) {
     PACSwizzleAfter(glass, @selector(layoutSubviews), ^(UIView *v) { PACFixGlassRadius(v); });
     PACSwizzleAfter(glass, NSSelectorFromString(@"updateSpecular"), ^(UIView *v) { PACFixGlassRadius(v); });
     PACSwizzleAfter(glass, @selector(didMoveToWindow), ^(UIView *v) { if (v.window) PACFixGlassRadius(v); });
+    PACSwizzleAfter(glass, @selector(didMoveToSuperview), ^(UIView *v) { PACRejectLG(v); });
+    PACSwizzleAfter(glass, @selector(didMoveToWindow), ^(UIView *v) { PACRejectLG(v); });
     for (NSString *cn in @[@"CCUIContentModuleContentContainerView", @"CCUIContentModuleContentContainer"]) {
         Class c = NSClassFromString(cn);
         if (c) PACSwizzleAfter(c, @selector(layoutSubviews), ^(UIView *v) { PACFixGlassIn(v); });

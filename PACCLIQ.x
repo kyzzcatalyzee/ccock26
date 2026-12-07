@@ -552,11 +552,10 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     _fresnelLayer.hidden = fres <= 0.001;
     _fresnelLayer.frame = rect; _fresnelLayer.cornerRadius = radius; _fresnelLayer.cornerCurve = curve; _fresnelLayer.masksToBounds = YES;
     _darkLayer.hidden = NO;
-    // inset by 0.4 pt so the antialiased clip edge does not eat the 1 pt line at the curves
-    CGRect dr = CGRectInset(rect, 0.4, 0.4);
-    _darkLayer.frame = dr;
-    _darkMask.frame = CGRectMake(0, 0, dr.size.width, dr.size.height);
-    _darkMask.cornerRadius = MAX(0.0, radius - 0.4); _darkMask.cornerCurve = curve;
+    // exactly on the glass edge (an inset left a lighter sliver of glass outside the dark line = a second line)
+    _darkLayer.frame = rect;
+    _darkMask.frame = CGRectMake(0, 0, rect.size.width, rect.size.height);
+    _darkMask.cornerRadius = radius; _darkMask.cornerCurve = curve;
     _specLayer.hidden = NO;
     _specLayer.frame = sr;
     _specMask.frame = CGRectMake(0, 0, sr.size.width, sr.size.height);
