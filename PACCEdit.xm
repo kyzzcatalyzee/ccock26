@@ -282,6 +282,7 @@ static NSArray<UIView *> *PACCompactGlyphHosts(UIView *view);
 static void PACEnforceCC18Glyph(UIViewController *m);
 static void PACStartLGSweeper(void);
 static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback);
+static BOOL PACHostHasBigConn(UIView *host);
 static void PACLayoutModuleIcon(UIViewController *m);
 static void PACRestoreModuleIcon(UIViewController *m);
 static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h);
@@ -1497,7 +1498,7 @@ static void PACFixGlassRadius(UIView *g) {
     if (module && PACCLIQGlassOn()) {
         // the stock material is removed for good; make sure our own glass sits in its host first
         UIView *lgHost = g.superview;
-        if (lgHost && lgHost.bounds.size.width > 30.0 && lgHost.bounds.size.height > 30.0)
+        if (lgHost && lgHost.bounds.size.width > 30.0 && lgHost.bounds.size.height > 30.0 && !PACHostHasBigConn(lgHost))
             PACCLIQApplyGlassOwn(lgHost, PACOwnGlassRadius(lgHost, floor(kPACCell * 0.5)));
         g.hidden = YES; [g removeFromSuperview];
         return;
@@ -1520,7 +1521,7 @@ static void PACFixGlassRadius(UIView *g) {
         BOOL inCC = NO;
         for (UIView *a = g.superview; a; a = a.superview) { NSString *n = NSStringFromClass(a.class); if ([n hasPrefix:@"CCUI"]) { inCC = YES; break; } }
         UIView *ph = g.superview;
-        if (inCC && ph && ph.bounds.size.width > 30.0 && ph.bounds.size.height > 30.0) {
+        if (inCC && ph && ph.bounds.size.width > 30.0 && ph.bounds.size.height > 30.0 && !PACHostHasBigConn(ph)) {
             CGFloat pr = g.layer.cornerRadius > 1.0 ? g.layer.cornerRadius : 30.0;
             PACCLIQApplyGlassOwn(ph, MIN(pr, MIN(ph.bounds.size.width, ph.bounds.size.height) * 0.5));
             g.hidden = YES; [g removeFromSuperview];
@@ -1608,17 +1609,34 @@ static void PACSwizzleAfter(Class c, SEL sel, void (^after)(UIView *)) {
 
 // 0.8.160: reject the LiquidAss material at the source: an LGLiveBackdropView that is added anywhere inside the Control Center is neutralised right
 // away (own PACCLIQ glass takes its host, the view is hidden at once and removed), so it never has a chance to be drawn.
+// the opened Connectivity (our PACBigConn, tag 190200) has no panel background: never put own glass on the host of such a view
+static BOOL PACHostHasBigConn(UIView *host) {
+    int up = 0;
+    for (UIView *a = host; a && up < 14; a = a.superview, up++) if ([a viewWithTag:190200]) return YES;
+    return NO;
+}
+
 static void PACRejectLG(UIView *v) {
     if (!v.superview || !PACCLIQGlassOn()) return;
     BOOL inCC = NO;
     for (UIView *a = v.superview; a; a = a.superview) {
         NSString *n = NSStringFromClass(a.class);
-        if ([n hasPrefix:@"CCUI"] || [n hasPrefix:@"PACBig"] || [n hasPrefix:@"CC"] ) { inCC = YES; break; }
+        if ([n hasPrefix:@"CC"] || [n hasPrefix:@"PAC"] || [n containsString:@"ControlCenter"]) { inCC = YES; break; }
+    }
+    {
+        // diagnostics: where the LiquidAss view was added (distinct chains only)
+        static NSMutableSet<NSString *> *seenR;
+        if (!seenR) seenR = [NSMutableSet set];
+        NSMutableString *ch = [NSMutableString string];
+        int up = 0;
+        for (UIView *a = v.superview; a && up < 14; a = a.superview, up++) [ch appendFormat:@"%@ > ", NSStringFromClass(a.class)];
+        NSString *ln = [NSString stringWithFormat:@"lg reject inCC=%d size=%@ chain=%@", (int)inCC, NSStringFromCGSize(v.bounds.size), ch];
+        if (![seenR containsObject:ln] && seenR.count < 40) { [seenR addObject:ln]; PACCSizeLog(ln); }
     }
     if (!inCC) return;
     PACStartLGSweeper();
     UIView *host = v.superview;
-    if (host.bounds.size.width > 30.0 && host.bounds.size.height > 30.0)
+    if (host.bounds.size.width > 30.0 && host.bounds.size.height > 30.0 && !PACHostHasBigConn(host))
         PACCLIQApplyGlassOwn(host, PACOwnGlassRadius(host, floor(kPACCell * 0.5)));
     v.hidden = YES; v.alpha = 0.0;
     __weak UIView *wv = v;
@@ -6853,8 +6871,17 @@ static void PACSweepLG(void) {
         UIView *x = q.firstObject; [q removeObjectAtIndex:0];
         if ([NSStringFromClass(x.class) isEqualToString:@"CCUIContentModuleContainerView"]) PACSyncClipRadii(x);
         if ([NSStringFromClass(x.class) hasPrefix:@"LGLive"]) {
+            {
+                static NSMutableSet<NSString *> *seenS;
+                if (!seenS) seenS = [NSMutableSet set];
+                NSMutableString *ch = [NSMutableString string];
+                int up = 0;
+                for (UIView *a = x.superview; a && up < 14; a = a.superview, up++) [ch appendFormat:@"%@ > ", NSStringFromClass(a.class)];
+                NSString *ln = [NSString stringWithFormat:@"lg sweep removed size=%@ hidden=%d alpha=%.2f chain=%@", NSStringFromCGSize(x.bounds.size), (int)x.hidden, x.alpha, ch];
+                if (![seenS containsObject:ln] && seenS.count < 40) { [seenS addObject:ln]; PACCSizeLog(ln); }
+            }
             UIView *h = x.superview;
-            if (h && h.bounds.size.width > 30.0 && h.bounds.size.height > 30.0)
+            if (h && h.bounds.size.width > 30.0 && h.bounds.size.height > 30.0 && !PACHostHasBigConn(h))
                 PACCLIQApplyGlassOwn(h, PACOwnGlassRadius(h, floor(kPACCell * 0.5)));
             [x removeFromSuperview];
             continue;
