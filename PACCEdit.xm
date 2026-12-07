@@ -1407,6 +1407,7 @@ static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h) {
     if (PACCLIQIsActive()) {
         CGFloat mn = MIN(widthPt, heightPt), mx = MAX(widthPt, heightPt);
         (void)mx;
+        if (w == 2 && h == 2) return 33.0;   // same radius as the Connectivity boxes
         return MIN(floor(kPACCell * 0.5), floor(mn * 0.5));
     }
 
@@ -4773,7 +4774,7 @@ static void PACForceExitEdit(UIViewController *ov) {
 }
 
 // 0.8.160: the module may only be pulled to sizes that really fit (same placement rules as commitResize, no side effects); a full page cannot be resized.
-static BOOL gPACFreeOK[5][5];
+static BOOL gPACFreeOK[5][9];
 static NSUInteger gPACFreeMaxW = 1, gPACFreeMaxH = 1;
 static BOOL PACResizeFeasible(UIViewController *ov, NSString *mid, NSUInteger w, NSUInteger h) {
     NSUInteger cw = 1, ch = 1;
@@ -4813,8 +4814,7 @@ static BOOL PACResizeFeasible(UIViewController *ov, NSString *mid, NSUInteger w,
         }
         if (ok) return YES;
     }
-    NSUInteger mr2 = (capR + 1 >= h) ? (capR - h + 1) : 0, nc2 = 0, nr2 = 0;
-    return PACFindFreeCellFor(snap, col, row, w, h, mr2, &nc2, &nr2);
+    return NO;
 }
 
 @interface PACEditProxy : NSObject <UIGestureRecognizerDelegate>
@@ -6027,12 +6027,13 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
             gPACFreeFrame = fvw.frame;
             gPACFreeCandW = sw; gPACFreeCandH = sh;
             gPACFreeMaxW = sw; gPACFreeMaxH = sh;
-            for (NSUInteger fw = 1; fw <= 4; fw++) for (NSUInteger fh = 1; fh <= 4; fh++) {
+            memset(gPACFreeOK, 0, sizeof(gPACFreeOK));
+            for (NSUInteger fw = 1; fw <= 4; fw++) for (NSUInteger fh = 1; fh <= 8; fh++) {
                 BOOL okF = PACSizeAllowedFor(mid, fw, fh) && PACResizeFeasible(ov, mid, fw, fh);
                 gPACFreeOK[fw][fh] = okF;
                 if (okF) { gPACFreeMaxW = MAX(gPACFreeMaxW, fw); gPACFreeMaxH = MAX(gPACFreeMaxH, fh); }
             }
-            gPACFreeOK[sw < 5 ? sw : 4][sh < 5 ? sh : 4] = YES;
+            if (sw <= 4 && sh <= 8) gPACFreeOK[sw][sh] = YES;
             objc_setAssociatedObject(g, kPACFreeStartKey, [NSValue valueWithCGRect:fvw.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             break;
         }
@@ -6047,10 +6048,10 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         if (!PACSizeAllowedFor(mid, next.width, next.height)) {
             next = gPACPendingResizeSize;
         }
-        if (!PACCBigKind(mid) && !(next.width <= 4 && next.height <= 4 && gPACFreeOK[next.width][next.height])) {
+        if (!(next.width <= 4 && next.height <= 8 && gPACFreeOK[next.width][next.height])) {
             // no room for this size: take the nearest size that fits (the current size when the page is full)
             CGFloat bestD = CGFLOAT_MAX; CCUILayoutSize bs = (CCUILayoutSize){sw, sh};
-            for (NSUInteger fw = 1; fw <= 4; fw++) for (NSUInteger fh = 1; fh <= 4; fh++) {
+            for (NSUInteger fw = 1; fw <= 4; fw++) for (NSUInteger fh = 1; fh <= 8; fh++) {
                 if (!gPACFreeOK[fw][fh]) continue;
                 CGFloat dw = (CGFloat)fw - (CGFloat)next.width, dh = (CGFloat)fh - (CGFloat)next.height, d = dw * dw + dh * dh;
                 if (d < bestD) { bestD = d; bs = (CCUILayoutSize){fw, fh}; }
@@ -6071,7 +6072,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
                 if (!cb) cb = PACKnownBaseSize(mid);
                 if (cb.count >= 2 && cb[0].unsignedIntegerValue == 1 && cb[1].unsignedIntegerValue == 1) { capW = 2; capH = 2; }
             }
-            if (!PACCBigKind(mid)) { capW = MIN(capW, gPACFreeMaxW); capH = MIN(capH, gPACFreeMaxH); }
+            capW = MIN(capW, gPACFreeMaxW); capH = MIN(capH, gPACFreeMaxH);
             CGFloat capWpx = ((CGFloat)capW * kPACStep - kPACgap);
             CGFloat capHpx = ((CGFloat)capH * kPACStep - kPACgap);
             CGFloat ssc = MAX(0.5, (CGFloat)PACSS());

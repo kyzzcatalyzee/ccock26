@@ -208,7 +208,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     NSString *_appliedType;
     CGFloat _appliedScale, _appliedBlur;
     int _appliedMode;
-    BOOL _appliedIOS27;
+    BOOL _appliedIOS27, _appliedWide;
     CGFloat _appliedOpacity, _appliedFresnel;
     BOOL _specHidden;
 }
@@ -480,8 +480,10 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     [self.layer insertSublayer:_darkLayer below:_specLayer];
 
     BOOL ios27 = PACCLIQSpecularIOS27();
-    if (_appliedMode != 2 || _appliedIOS27 != ios27 || fabs(_appliedOpacity - maxAlpha) > 0.001 || fabs(_appliedFresnel - fres) > 0.001) {
-        _appliedIOS27 = ios27;
+    // 0.8.160: wide modules (2x1, 4x1 pills) carry the edge line at the left/right ends, not on top/bottom
+    BOOL wide = rect.size.width > rect.size.height * 1.3;
+    if (_appliedMode != 2 || _appliedWide != wide || _appliedIOS27 != ios27 || fabs(_appliedOpacity - maxAlpha) > 0.001 || fabs(_appliedFresnel - fres) > 0.001) {
+        _appliedIOS27 = ios27; _appliedWide = wide;
         _fresnelLayer.colors = @[
             (id)[UIColor colorWithWhite:1 alpha:glare].CGColor,
             (id)[UIColor colorWithWhite:1 alpha:glare * 0.55].CGColor,
@@ -517,6 +519,16 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
                 (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.26].CGColor,
                 (id)[UIColor colorWithWhite:1 alpha:maxAlpha * 0.50].CGColor];
         }
+        if (wide) {
+            _darkLayer.locations = @[@0.0, @0.12, @0.30, @0.70, @0.88, @1.0];
+            _darkLayer.colors = @[
+                (id)[UIColor colorWithWhite:0 alpha:0.52].CGColor,
+                (id)[UIColor colorWithWhite:0 alpha:0.44].CGColor,
+                (id)[UIColor colorWithWhite:0 alpha:0.22].CGColor,
+                (id)[UIColor colorWithWhite:0 alpha:0.22].CGColor,
+                (id)[UIColor colorWithWhite:0 alpha:0.44].CGColor,
+                (id)[UIColor colorWithWhite:0 alpha:0.52].CGColor];
+        }
         _appliedMode = 2; _appliedOpacity = maxAlpha; _appliedFresnel = fres;
     }
     CGRect sr = CGRectInset(rect, inset, inset);
@@ -537,6 +549,9 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     _fresnelLayer.startPoint = CGPointMake(0.5 + dx * 0.4, 0.0); _fresnelLayer.endPoint = CGPointMake(0.5 - dx * 0.4, 1.0);
     if (ios27) { _specLayer.startPoint = CGPointMake(0.0, 0.5); _specLayer.endPoint = CGPointMake(1.0, 0.5); _fresnelLayer.hidden = YES; }
     else { _specLayer.startPoint = CGPointMake(0.5 + dx, 0.0); _specLayer.endPoint = CGPointMake(0.5 - dx, 1.0); }
+    if (wide) {
+        _darkLayer.startPoint = CGPointMake(0.0, 0.5); _darkLayer.endPoint = CGPointMake(1.0, 0.5);
+    }
     [CATransaction commit];
 }
 
