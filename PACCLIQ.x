@@ -420,7 +420,9 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     CGFloat shortest = MIN(rect.size.width, rect.size.height);
     CGFloat radius = MIN(self.glassCornerRadius, shortest * 0.5);
     BOOL circle = radius >= shortest * 0.5 - 1.5;
-    NSString *curve = circle ? kCACornerCurveCircular : kCACornerCurveContinuous;
+    (void)circle;
+    // 0.8.160: the module itself is clipped with a continuous curve; a circular edge line fell outside that clip at the round ends (dark line vanished)
+    NSString *curve = kCACornerCurveContinuous;
 
     if (mode == 0 || !PACCLIQShouldGlass()) {
         _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
