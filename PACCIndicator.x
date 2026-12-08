@@ -381,8 +381,8 @@ static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
     for (UIView *v in PACCSwipeModuleViews(cv)) {
         CGFloat tsx, tsy; PACCCapStretch(v, sx, sy, &tsx, &tsy);
         if (PACCIsConn(v)) {
-            PACCInnerKeyX(v, @[@1.0, @(tsx), @(tsx), @1.0], @[@0.0, @0.26, @0.40, @1.0],
-                          @[[CAMediaTimingFunction functionWithControlPoints:0.35 :0.0 :0.55 :1.0], [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
+            PACCInnerKeyX(v, @[@1.0, @(tsx), @(tsx), @1.0], @[@0.0, @0.12, @0.34, @1.0],
+                          @[[CAMediaTimingFunction functionWithControlPoints:0.2 :0.6 :0.3 :1.0], [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
                             [CAMediaTimingFunction functionWithControlPoints:0.4 :0.0 :0.2 :1.0]], 0.70);
             tsx = 1.0;
         }
@@ -394,8 +394,8 @@ static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
         CAKeyframeAnimation *kx = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.x"];
         kx.values = @[@1.0, @(tsx), @(tsx), @1.0];
         for (CAKeyframeAnimation *k in @[ky, kx, kt]) {
-            k.keyTimes = @[@0.0, @0.26, @0.40, @1.0];
-            k.timingFunctions = @[[CAMediaTimingFunction functionWithControlPoints:0.35 :0.0 :0.55 :1.0],
+            k.keyTimes = @[@0.0, @0.12, @0.34, @1.0];   // quick stretch-in (like the drag), held, then back like the swipe release
+            k.timingFunctions = @[[CAMediaTimingFunction functionWithControlPoints:0.2 :0.6 :0.3 :1.0],
                                   [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear],
                                   [CAMediaTimingFunction functionWithControlPoints:0.4 :0.0 :0.2 :1.0]];
         }
@@ -411,7 +411,9 @@ void PACCOpenSquash(UIViewController *overlay) {
     if (!overlay) return;
     UIViewController *mc = ModuleCollection(overlay);
     UIView *cv = mc.view;
-    if (!cv || !cv.window || cv.subviews.count == 0) return;
+    if (!cv || cv.subviews.count == 0) return;
+    [cv layoutIfNeeded];
+    PACCClearModuleBounce(cv);
     PACCAddModuleTapSquash(cv, 0.10);
 }
 

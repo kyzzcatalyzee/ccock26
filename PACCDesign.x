@@ -109,7 +109,7 @@ static UIImage *PACCDesignSunImage(float value, UIColor *color) {
         CGFloat len = 5.5 * v;
         // rays are a little faded compared to the core (like the iOS reference)
         [[color colorWithAlphaComponent:0.72] setStroke];
-        CGContextSetLineWidth(c, 5.0);
+        CGContextSetLineWidth(c, 3.5);
         CGContextSetLineCap(c, kCGLineCapRound);
         for (int i = 0; i < 8; i++) {
             CGFloat a = (CGFloat)i * M_PI / 4.0;

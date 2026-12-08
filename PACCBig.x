@@ -285,20 +285,20 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
                 [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:bw * 0.5] fill];
             }
         } else if ([kind isEqualToString:@"wifi"]) {
-            // 0.8.160: flat wide fan like the iOS 26 reference: two round capped arcs plus a small wedge
-            CGPoint c = CGPointMake(s * 0.5, s * 0.745);
-            CGFloat radii[2] = {0.30, 0.47};
+            // 0.8.160: thinner and smaller, like the iOS 26 reference: two round capped arcs plus a small wedge
+            CGPoint c = CGPointMake(s * 0.5, s * 0.72);
+            CGFloat radii[2] = {0.26, 0.42};
             for (int i = 0; i < 2; i++) {
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
-                                                                startAngle:213.0 * M_PI / 180.0 endAngle:327.0 * M_PI / 180.0 clockwise:YES];
-                arc.lineWidth = s * 0.085; arc.lineCapStyle = kCGLineCapRound;
+                                                                startAngle:220.0 * M_PI / 180.0 endAngle:320.0 * M_PI / 180.0 clockwise:YES];
+                arc.lineWidth = s * 0.07; arc.lineCapStyle = kCGLineCapRound;
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
             [wedge moveToPoint:c];
-            [wedge addArcWithCenter:c radius:s * 0.14 startAngle:213.0 * M_PI / 180.0 endAngle:327.0 * M_PI / 180.0 clockwise:YES];
+            [wedge addArcWithCenter:c radius:s * 0.13 startAngle:225.0 * M_PI / 180.0 endAngle:315.0 * M_PI / 180.0 clockwise:YES];
             [wedge closePath];
-            wedge.lineWidth = s * 0.05; wedge.lineJoinStyle = kCGLineJoinRound;
+            wedge.lineWidth = s * 0.04; wedge.lineJoinStyle = kCGLineJoinRound;
             [wedge fill]; [wedge stroke];
         } else {
             CGPoint c = CGPointMake(s * 0.5, s * 0.56);
@@ -461,9 +461,9 @@ extern BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius);
         _icon.image = PACBigIconForKey(_key, d * 0.50);
         _title.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
         _sub.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
-        CGFloat tw = MAX(0, w - 28.0);
-        _sub.frame = CGRectMake(14.0, h - 21.0 - 15.0, tw, 15.0);
-        _title.frame = CGRectMake(14.0, h - 21.0 - 15.0 - 18.0, tw, 18.0);
+        CGFloat tw = MAX(0, w - 33.0);   // 0.8.160: text 5pt further right
+        _sub.frame = CGRectMake(19.0, h - 21.0 - 15.0, tw, 15.0);
+        _title.frame = CGRectMake(19.0, h - 21.0 - 15.0 - 18.0, tw, 18.0);
         return;
     }
     self.layer.cornerRadius = MIN(h * 0.5, 36.0);

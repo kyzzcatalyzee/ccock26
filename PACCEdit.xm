@@ -8115,7 +8115,7 @@ static UIView *PACCFindStatusBarView(UIView *root) {
     }
     if (gEnabled && !gEditModeActive && [NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
         __weak UIViewController *wov = (UIViewController *)self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
             UIViewController *ov = wov;
             if (ov && !gEditModeActive) PACCOpenSquash(ov);
         });
