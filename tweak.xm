@@ -1888,7 +1888,7 @@ static CADisplayLink *gPACCSpringLink;
 }
 @end
 
-static PACCSpring *PACCSpringFor(UIView *v) {
+__attribute__((unused)) static PACCSpring *PACCSpringFor(UIView *v) {
     PACCSpring *s = objc_getAssociatedObject(v, kPACCSpring);
     if (!s) {
         s = [PACCSpring new];
@@ -1898,7 +1898,7 @@ static PACCSpring *PACCSpringFor(UIView *v) {
     return s;
 }
 
-static void PACCWakeSpring(PACCSpring *s) {
+__attribute__((unused)) static void PACCWakeSpring(PACCSpring *s) {
     if (!gPACCActiveSprings) gPACCActiveSprings = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory];
     [gPACCActiveSprings addObject:s];
     if (!gPACCSpringLink) {
@@ -1926,26 +1926,42 @@ static UIView *PACCSliderShell(UIView *slider) {
     return best;
 }
 
+// 0.8.160: own light weight slider stretch (no per-frame spring / display link, it lagged): while the finger is past the end of a full
+// (or empty) slider the module gets one direct layer transform per touch event; on release one spring animation brings it back.
+static const void *kPACCStretchOn = &kPACCStretchOn;
+
+static void PACCReleaseStretch(UIView *slider) {
+    UIView *v = PACCSliderShell(slider);
+    if (!objc_getAssociatedObject(v, kPACCStretchOn)) return;
+    objc_setAssociatedObject(v, kPACCStretchOn, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    CALayer *pres = (CALayer *)v.layer.presentationLayer;
+    CATransform3D cur = pres ? pres.transform : v.layer.transform;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    v.layer.transform = CATransform3DIdentity;
+    [CATransaction commit];
+    CASpringAnimation *a = [CASpringAnimation animationWithKeyPath:@"transform"];
+    a.fromValue = [NSValue valueWithCATransform3D:cur];
+    a.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+    a.mass = 1.0; a.stiffness = 170.0; a.damping = 15.0;
+    a.duration = a.settlingDuration;
+    [v.layer addAnimation:a forKey:@"PACCSliderRelease"];
+}
+
 static void PACCApplyStretch(UIView *slider, CGFloat over, int dir) {
     UIView *v = PACCSliderShell(slider);
     CGFloat H = v.bounds.size.height;
     if (H < 1) return;
-    PACCSpring *s = PACCSpringFor(v);
-    CGFloat stretch = (!gSliderBounceEnabled || over <= 0) ? 0 : MIN((1.0 - 1.0 / (over * 0.5 / H + 1.0)) * H, H * 0.12);
+    if (!gSliderBounceEnabled || over <= 0) { PACCReleaseStretch(slider); return; }
+    CGFloat stretch = MIN((1.0 - 1.0 / (over * 0.6 / H + 1.0)) * H, H * 0.14);
     CGFloat r = stretch / H;
-    s.k = 900; s.c = 60; s.angle = 0;
-    s.tx = 0; s.ty = -dir * stretch / 2; s.tsx = 1.0 - r * 0.35; s.tsy = 1.0 + r;
-    PACCWakeSpring(s);
-}
-
-static void PACCReleaseStretch(UIView *slider) {
-    UIView *v = PACCSliderShell(slider);
-    PACCSpring *s = objc_getAssociatedObject(v, kPACCSpring);
-    if (!s) return;
-    s.k = 95; s.c = 19.5;
-    s.vx = s.vy = s.vsx = s.vsy = 0;
-    s.tx = 0; s.ty = 0; s.tsx = 1; s.tsy = 1;
-    PACCWakeSpring(s);
+    objc_setAssociatedObject(v, kPACCStretchOn, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [v.layer removeAnimationForKey:@"PACCSliderRelease"];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    v.layer.transform = CATransform3DConcat(CATransform3DMakeScale(1.0 - r * 0.35, 1.0 + r, 1.0),
+                                            CATransform3DMakeTranslation(0, -dir * stretch / 2.0, 0));
+    [CATransaction commit];
 }
 
 // v0.8.71b: the stretch effect used to be a UIPanGestureRecognizer on every Brightness/Volume slider, and it
@@ -1974,7 +1990,7 @@ static void PACCReleaseStretch(UIView *slider) {
     CGFloat y = [t locationInView:v.superview].y;
     if (y < top) { over = top - y; dir = 1; }
     else if (y > bottom) { over = y - bottom; dir = -1; }
-    PACCApplyStretch(v, over, dir);
+    PACCApplyStretch(v, over, dir);   // melar hanya saat jari sudah keluar dari ujung slider (putih penuh / habis)
 }
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     if (self.view) PACCReleaseStretch(self.view);
