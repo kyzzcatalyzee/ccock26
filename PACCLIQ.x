@@ -523,6 +523,12 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
             _edgeOverlay.frame = self.frame;
             if (hostV.subviews.lastObject != _edgeOverlay) [hostV bringSubviewToFront:_edgeOverlay];
             parent = _edgeOverlay.layer;
+            // the white fill must not go past the module outline: clip the host (same size as the glass) with the module radius
+            if (fabs(hostV.bounds.size.width - rect.size.width) < 6.0 && fabs(hostV.bounds.size.height - rect.size.height) < 6.0) {
+                hostV.layer.masksToBounds = YES;
+                hostV.layer.cornerRadius = radius;
+                hostV.layer.cornerCurve = curve;
+            }
         } else if (_edgeOverlay) {
             [_edgeOverlay removeFromSuperview];
             _edgeOverlay = nil;

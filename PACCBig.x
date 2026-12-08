@@ -290,15 +290,15 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             CGFloat radii[2] = {0.26, 0.42};
             for (int i = 0; i < 2; i++) {
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
-                                                                startAngle:229.0 * M_PI / 180.0 endAngle:311.0 * M_PI / 180.0 clockwise:YES];
+                                                                startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
                 arc.lineWidth = s * 0.07; arc.lineCapStyle = kCGLineCapRound;
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
             [wedge moveToPoint:c];
-            [wedge addArcWithCenter:c radius:s * 0.13 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
+            [wedge addArcWithCenter:c radius:s * 0.085 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
             [wedge closePath];
-            wedge.lineWidth = s * 0.04; wedge.lineJoinStyle = kCGLineJoinRound;
+            wedge.lineWidth = s * 0.09; wedge.lineJoinStyle = kCGLineJoinRound;
             [wedge fill]; [wedge stroke];
         } else {
             CGPoint c = CGPointMake(s * 0.5, s * 0.56);

@@ -375,7 +375,7 @@ static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
 
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
-    CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4 / 0.15 * 0.15 * 1.5;
+    CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4;   // same ratio as the swipe stretch
     PACCClampStretch(cv, &sx, &sy);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
@@ -413,15 +413,17 @@ void PACCOpenSquash(UIViewController *overlay) {
     CFTimeInterval now = CACurrentMediaTime();
     if (now - sLast < 0.6) return;   // the pstate hook and viewWillAppear both ask: play once
     sLast = now;
+    PACCSizeLog(@"open squash requested");
     UIViewController *mc = ModuleCollection(overlay);
     UIView *cv = mc.view;
     if (!cv || cv.subviews.count == 0) return;
     [cv layoutIfNeeded];
     PACCClearModuleBounce(cv);
-    PACCAddModuleTapSquash(cv, 0.12);
+    PACCSizeLog([NSString stringWithFormat:@"open squash playing on %lu views", (unsigned long)PACCSwipeModuleViews(cv).count]);
+    PACCAddModuleTapSquash(cv, 0.16);
 }
 
-static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
+__attribute__((unused)) static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
     // arrives, goes ~5pt past the resting position in the direction it was travelling, then settles back
     CGFloat dir = (to.m42 > from.m42) ? 1.0 : -1.0;
     CAKeyframeAnimation *ka = [CAKeyframeAnimation animationWithKeyPath:@"sublayerTransform.translation.y"];
@@ -1134,7 +1136,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     CAMediaTimingFunction *curve = [CAMediaTimingFunction functionWithControlPoints:0.18 :0.88 :0.20 :1.0];
 
-    PACCAddBounceSlide(collection.view.layer, fromSub, toSub, @"PAnimPageSlide");
+    PACCAddSmoothSlide(collection.view.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(collection.view, @"scrub", fromSub, toSub);
 
     CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
@@ -1142,7 +1144,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCClearModuleBounce(collection.view);
     if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) {
         // a plain tap on the page icon (nothing was held/dragged): same animation as the swipe
-        PACCAddModuleTapSquash(collection.view, 0.10);
+        PACCAddModuleTapSquash(collection.view, 0.12);
     } else {
         // icon held and dragged: the old spring on the whole view
         PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
@@ -1315,7 +1317,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
     PACCClearModuleBounce(collection.view);
-    PACCAddModuleTapSquash(collection.view, 0.10);
+    PACCAddModuleTapSquash(collection.view, 0.12);
     gPageAnimating = YES;
     [UIView animateWithDuration:0.8 delay:0.0 usingSpringWithDamping:1.0 initialSpringVelocity:0.0
                         options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionBeginFromCurrentState
@@ -1357,11 +1359,11 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     collection.view.layer.sublayerTransform = toSub;
     [CATransaction commit];
 
-    PACCAddBounceSlide(collection.view.layer, fromSub, toSub, @"PAnimPageSlide");
+    PACCAddSmoothSlide(collection.view.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(collection.view, @"page", fromSub, toSub);
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
     PACCClearModuleBounce(collection.view);
-    PACCAddModuleTapSquash(collection.view, 0.10);
+    PACCAddModuleTapSquash(collection.view, 0.12);
 
     CCAMediaPlayerView *player = (CCAMediaPlayerView *)[collection.view viewWithTag:kMediaPlayerTag];
     if (player) {
