@@ -93,6 +93,31 @@ static void PACCDesignFixSliderRadius(UIView *slider) {
     }
 }
 
+// 0.8.160: the brightness sun is drawn here so its rays grow with the brightness (dots at 0, long rays at 1), like iOS
+static UIImage *PACCDesignSunImage(float value, UIColor *color) {
+    CGFloat v = MAX(0.0f, MIN(1.0f, value));
+    CGSize sz = CGSizeMake(44.0, 44.0);
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
+    UIGraphicsImageRenderer *rr = [[UIGraphicsImageRenderer alloc] initWithSize:sz format:fmt];
+    return [rr imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        CGContextRef c = ctx.CGContext;
+        CGPoint m = CGPointMake(sz.width * 0.5, sz.height * 0.5);
+        [color setFill]; [color setStroke];
+        CGFloat core = 6.5 + 1.0 * v;
+        CGContextFillEllipseInRect(c, CGRectMake(m.x - core, m.y - core, core * 2.0, core * 2.0));
+        CGFloat d0 = 11.5 + 1.5 * v;
+        CGFloat len = 5.5 * v;
+        CGContextSetLineWidth(c, 3.0);
+        CGContextSetLineCap(c, kCGLineCapRound);
+        for (int i = 0; i < 8; i++) {
+            CGFloat a = (CGFloat)i * M_PI / 4.0;
+            CGContextMoveToPoint(c, m.x + cos(a) * d0, m.y + sin(a) * d0);
+            CGContextAddLineToPoint(c, m.x + cos(a) * (d0 + len), m.y + sin(a) * (d0 + len));
+            CGContextStrokePath(c);
+        }
+    }];
+}
+
 static void PACCDesignColorSliderGlyph(UIView *slider, float value, BOOL animate) {
     NSMutableString *identity = [NSMutableString string];
     UIView *ancestor = slider;
@@ -124,7 +149,7 @@ static void PACCDesignColorSliderGlyph(UIView *slider, float value, BOOL animate
     UIImageSymbolConfiguration *sizeCfg = [UIImageSymbolConfiguration configurationWithPointSize:24.0 weight:UIImageSymbolWeightRegular];
     UIImage *image;
     if (brightness) {
-        image = [UIImage systemImageNamed:@"sun.max.fill" withConfiguration:sizeCfg];
+        image = PACCDesignSunImage(value, color);
     } else {
         NSString *name = value <= 0.001f ? @"speaker.slash.fill"
                         : value >= 0.66f  ? @"speaker.wave.3.fill"
@@ -132,7 +157,7 @@ static void PACCDesignColorSliderGlyph(UIView *slider, float value, BOOL animate
                         : @"speaker.wave.1.fill";
         image = [UIImage systemImageNamed:name withConfiguration:sizeCfg];
     }
-    image = [image imageByApplyingSymbolConfiguration:[UIImageSymbolConfiguration configurationWithHierarchicalColor:color]];
+    if (!brightness) image = [image imageByApplyingSymbolConfiguration:[UIImageSymbolConfiguration configurationWithHierarchicalColor:color]];
 
     UIImageView *glyph = (UIImageView *)[slider viewWithTag:PACCDesignTagSliderGlyph];
     if (!glyph) {
@@ -151,7 +176,7 @@ static void PACCDesignColorSliderGlyph(UIView *slider, float value, BOOL animate
     }
 
     void (^changes)(void) = ^{ glyph.image = image; glyph.tintColor = color; glyph.alpha = 1.0; };
-    if (animate && glyph.image) {
+    if (animate && !brightness && glyph.image) {
         [UIView transitionWithView:glyph
                           duration:0.13
                            options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionBeginFromCurrentState

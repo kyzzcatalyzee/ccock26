@@ -711,12 +711,15 @@ BOOL PACCLIQViewHasLG(UIView *host) {
 
 // the opened Connectivity (PACBigConn, tag 190200) has no panel background: no glass on any host above it
 static BOOL PACCLIQHostHasExpandedConn(UIView *host) {
+    // only within the module that holds the visible opened Connectivity: stop at the module container (walking further up matched every module)
     int up = 0;
     for (UIView *a = host; a && up < 14; a = a.superview, up++) {
-        if ([a viewWithTag:190200]) {
+        UIView *m = [a viewWithTag:190200];
+        if (m && !m.hidden && m.window) {
             for (UIView *sv in [a.subviews copy]) if ([sv isKindOfClass:PACCLIQGlassView.class]) { sv.layer.filters = nil; [sv removeFromSuperview]; }
             return YES;
         }
+        if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) break;
     }
     return NO;
 }

@@ -1338,7 +1338,7 @@ static BOOL PACBigVPNActive(void) {
     CGRect circle = CGRectMake(CGRectGetMidX(cfr) - sd * 0.5, CGRectGetMidY(cfr) - sd * 0.5, sd, sd);
     CGFloat sk = 0.95;
     // closing ends in a bean: a little narrower and taller than the box, leaning toward the side the menu was on
-    CGRect small = CGRectMake(cfr.origin.x + cfr.size.width * 0.09, cfr.origin.y - cfr.size.height * 0.03, cfr.size.width * 0.82, cfr.size.height * 1.07);
+    CGRect small = cfr;   // 0.8.160: the blob merges into the box itself (no separate bean shape)
     CGFloat cardRad = card ? card.layer.cornerRadius : sd * 0.5; (void)cardRad;
     PACBigAnimateBlur(content, 0.0, 3.0, 0.1, 0.0, NO);
     PACCLIQSpecularFade(menu, YES, 0.1, 0.0);
@@ -1371,19 +1371,25 @@ static BOOL PACBigVPNActive(void) {
         CGFloat mr = MIN(smr.size.width, smr.size.height) * 0.46;
         CGPathRef p4 = PACBigBlobPathAt(mf, uo, endRad, endRad, endRad, endRad);
         CGPathRef p3 = PACBigBlobPathAt(smr, uo, mr, mr, mr, mr);
-        CGFloat btl, btr, bbr, bbl; PACBigBulgeRadii(pdx, pdy, bh * 0.36, bh * 0.5, bh * 0.24, &btl, &btr, &bbr, &bbl);
+        // the blob and the box face each other: the blob's round corner points at the box (opposite to the opening direction)
+        CGFloat btl, btr, bbr, bbl; PACBigBulgeRadii(-pdx, -pdy, bh * 0.36, bh * 0.5, bh * 0.24, &btl, &btr, &bbr, &bbl);
         CGPathRef p2 = PACBigBlobPathAt(pull, uo, btl, btr, bbr, bbl);
-        CGPathRef p1 = PACBigBlobPathAt(circle, uo, sd * 0.44, sd * 0.5, sd * 0.46, sd * 0.5);
-        CGFloat str, stl, sbr, sbl; PACBigBulgeRadii(pdx, pdy, small.size.height * 0.34, small.size.height * 0.5, small.size.height * 0.26, &stl, &str, &sbr, &sbl);
-        CGPathRef p0 = PACBigBlobPathAt(small, uo, stl, str, sbr, sbl);
+        // neck stage: blob and box are one elongated lump that then draws into the box
+        CGRect nk = CGRectUnion(cfr, pull);
+        CGFloat nkw = cfr.size.width * 0.9;
+        nk.origin.x += (nk.size.width - nkw) * 0.5; nk.size.width = nkw;
+        CGFloat nkr = MIN(nk.size.width, nk.size.height) * 0.46;
+        CGPathRef p1 = PACBigBlobPathAt(nk, uo, nkr, nkr, nkr, nkr);
+        CGFloat r0c = MAX(1.0, card ? card.layer.cornerRadius : sd * 0.5);
+        CGPathRef p0 = PACBigBlobPathAt(small, uo, r0c, r0c, r0c, r0c);
         CAShapeLayer *mk = [CAShapeLayer layer];
         mk.frame = CGRectMake(0, 0, U.size.width, U.size.height);
         mk.path = p0;
         menu.layer.mask = mk;
         CAKeyframeAnimation *ka = [CAKeyframeAnimation animationWithKeyPath:@"path"];
         ka.values = @[(__bridge id)p4, (__bridge id)p3, (__bridge id)p2, (__bridge id)p1, (__bridge id)p0];
-        ka.keyTimes = @[@0.0, @0.3, @0.5, @0.66, @1.0];
-        ka.duration = 0.32;
+        ka.keyTimes = @[@0.0, @0.26, @0.46, @0.7, @1.0];
+        ka.duration = 0.34;
         ka.calculationMode = kCAAnimationCubic;
         [mk addAnimation:ka forKey:@"pacBlobClose"];
         CGPathRelease(p0); CGPathRelease(p1); CGPathRelease(p2); CGPathRelease(p3); CGPathRelease(p4);
@@ -1395,11 +1401,12 @@ static BOOL PACBigVPNActive(void) {
                                                          CGAffineTransformMakeTranslation(-(k - 1.0) * cs1.width * 0.5, -(k - 1.0) * cs1.height * 0.5));
         [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{ content.transform = grow; } completion:nil];
     }
-    [UIView animateWithDuration:0.05 delay:0.3 options:0 animations:^{ menu.alpha = 0; } completion:^(BOOL f) { [menu removeFromSuperview]; }];
+    [UIView animateWithDuration:0.05 delay:0.34 options:0 animations:^{ menu.alpha = 0; } completion:^(BOOL f) { [menu removeFromSuperview]; }];
     if (card) {
-        card.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sk, sk), CGAffineTransformMakeTranslation(0.0, -6.0));
-        [UIView animateWithDuration:0.05 delay:0.3 options:0 animations:^{ card.alpha = 1.0; } completion:nil];
-        [UIView animateWithDuration:0.3 delay:0.32 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        // the box bulges toward the incoming blob, shows up under it while the lump draws in, then settles
+        card.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sk, sk), CGAffineTransformMakeTranslation(pdx >= 0.0 ? 3.0 : -3.0, pdy >= 0.0 ? 6.0 : -6.0));
+        [UIView animateWithDuration:0.08 delay:0.22 options:0 animations:^{ card.alpha = 1.0; } completion:nil];
+        [UIView animateWithDuration:0.3 delay:0.22 options:UIViewAnimationOptionCurveEaseOut animations:^{
             card.transform = CGAffineTransformIdentity;
         } completion:nil];
     }

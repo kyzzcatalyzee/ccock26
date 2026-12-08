@@ -1612,7 +1612,11 @@ static void PACSwizzleAfter(Class c, SEL sel, void (^after)(UIView *)) {
 // the opened Connectivity (our PACBigConn, tag 190200) has no panel background: never put own glass on the host of such a view
 static BOOL PACHostHasBigConn(UIView *host) {
     int up = 0;
-    for (UIView *a = host; a && up < 14; a = a.superview, up++) if ([a viewWithTag:190200]) return YES;
+    for (UIView *a = host; a && up < 14; a = a.superview, up++) {
+        UIView *m = [a viewWithTag:190200];
+        if (m && !m.hidden && m.window) return YES;
+        if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) break;
+    }
     return NO;
 }
 
@@ -6879,8 +6883,10 @@ static void PACSweepLG(void) {
     for (UIView *rv in roots) {
         UIView *mc = [rv viewWithTag:190200];
         int up = 0;
-        for (UIView *a = mc.superview; mc && a && up < 14; a = a.superview, up++)
+        for (UIView *a = (mc && !mc.hidden && mc.window) ? mc.superview : nil; a && up < 14; a = a.superview, up++) {
             for (UIView *sv in [a.subviews copy]) if ([NSStringFromClass(sv.class) isEqualToString:@"PACCLIQGlassView"]) { sv.layer.filters = nil; [sv removeFromSuperview]; }
+            if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) break;
+        }
     }
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithArray:roots];
     NSUInteger seen = 0;
