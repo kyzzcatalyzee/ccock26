@@ -1189,6 +1189,13 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
             dispatch_async(dispatch_get_main_queue(), ^{ UIViewController *o = wov; if (o) PACCOpenSquash(o); });
         }
         if (state == 0 || state == 1) sOpenSquashed = NO;
+        static BOOL sCloseSquashed = NO;
+        if (gPACCClosingNow && !sCloseSquashed && gEnabled && !gEditModeActive) {
+            sCloseSquashed = YES;
+            __weak UIViewController *wcv = overlay;
+            dispatch_async(dispatch_get_main_queue(), ^{ UIViewController *o = wcv; if (o) PACCCloseSquash(o); });
+        }
+        if (state == 0 || state == 1) sCloseSquashed = NO;
     }
     if (gPACCClosingNow) PACCStartSBDiag();
     if (state == 0 || state == 1) PACCResetRestFixAll();

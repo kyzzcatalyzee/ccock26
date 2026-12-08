@@ -276,9 +276,9 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             [path stroke];
         } else if ([kind isEqualToString:@"cell"]) {
             // 0.8.160: four short pill bars (wider than tall) like iOS 26
-            CGFloat bw = s * 0.16, gap = s * 0.08, x0 = (s - (bw * 4.0 + gap * 3.0)) * 0.5;
-            CGFloat hs[4] = {0.23, 0.35, 0.47, 0.59};
-            CGFloat base = s * 0.5 + s * 0.295;
+            CGFloat bw = s * 0.14, gap = s * 0.07, x0 = (s - (bw * 4.0 + gap * 3.0)) * 0.5;
+            CGFloat hs[4] = {0.20, 0.31, 0.41, 0.52};
+            CGFloat base = s * 0.5 + s * 0.26;
             for (int i = 0; i < 4; i++) {
                 CGFloat h = s * hs[i];
                 CGRect r = CGRectMake(x0 + i * (bw + gap), base - h, bw, h);
@@ -296,9 +296,9 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
             [wedge moveToPoint:c];
-            [wedge addArcWithCenter:c radius:s * 0.085 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
+            [wedge addArcWithCenter:c radius:s * 0.05 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
             [wedge closePath];
-            wedge.lineWidth = s * 0.09; wedge.lineJoinStyle = kCGLineJoinRound;
+            wedge.lineWidth = s * 0.08; wedge.lineJoinStyle = kCGLineJoinRound;
             [wedge fill]; [wedge stroke];
         } else {
             CGPoint c = CGPointMake(s * 0.5, s * 0.56);

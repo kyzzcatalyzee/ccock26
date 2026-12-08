@@ -406,7 +406,47 @@ static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
     }
 }
 
-// 0.8.160: opening Control Center plays the same squash as tapping a page icon (every module stretches on its own centre and settles back)
+// 0.8.160: Control Center open / close: ONLY the squash (stretch) on every module, no extra slide / hold / bounce.
+// open: starts stretched and eases to normal while the stock animation runs. close: eases from normal to stretched.
+static void PACCAddModuleOneWay(UIView *cv, CGFloat amount, BOOL opening) {
+    CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4;
+    PACCClampStretch(cv, &sx, &sy);
+    NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
+    CFTimeInterval dur = opening ? 0.40 : 0.28;
+    CAMediaTimingFunction *fn = opening ? [CAMediaTimingFunction functionWithControlPoints:0.2 :0.6 :0.3 :1.0]
+                                        : [CAMediaTimingFunction functionWithControlPoints:0.4 :0.0 :0.7 :1.0];
+    for (UIView *v in PACCSwipeModuleViews(cv)) {
+        CGFloat tsx, tsy; PACCCapStretch(v, sx, sy, &tsx, &tsy);
+        CGFloat tty = PACCStretchTy(v, midY, sy);
+        if (PACCIsConn(v)) {
+            PACCInnerKeyX(v, opening ? @[@(tsx), @1.0] : @[@1.0, @(tsx)], @[@0.0, @1.0], @[fn], dur);
+            tsx = 1.0;
+        }
+        CABasicAnimation *ay = [CABasicAnimation animationWithKeyPath:@"transform.scale.y"];
+        CABasicAnimation *ax = [CABasicAnimation animationWithKeyPath:@"transform.scale.x"];
+        CABasicAnimation *at = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+        ay.fromValue = opening ? @(tsy) : @1.0;  ay.toValue = opening ? @1.0 : @(tsy);
+        ax.fromValue = opening ? @(tsx) : @1.0;  ax.toValue = opening ? @1.0 : @(tsx);
+        at.fromValue = opening ? @(tty) : @0.0;  at.toValue = opening ? @0.0 : @(tty);
+        CAAnimationGroup *g = [CAAnimationGroup animation];
+        g.animations = @[ay, ax, at];
+        g.duration = dur;
+        g.timingFunction = fn;
+        g.fillMode = opening ? kCAFillModeBackwards : kCAFillModeForwards;
+        g.removedOnCompletion = opening;
+        [v.layer addAnimation:g forKey:@"PAnimJelly"];
+    }
+}
+
+void PACCCloseSquash(UIViewController *overlay) {
+    if (!overlay) return;
+    UIView *cv = ModuleCollection(overlay).view;
+    if (!cv || cv.subviews.count == 0) return;
+    PACCSizeLog(@"close squash playing");
+    PACCClearModuleBounce(cv);
+    PACCAddModuleOneWay(cv, 0.16, NO);
+}
+
 void PACCOpenSquash(UIViewController *overlay) {
     if (!overlay) return;
     static CFTimeInterval sLast = 0;
@@ -420,7 +460,7 @@ void PACCOpenSquash(UIViewController *overlay) {
     [cv layoutIfNeeded];
     PACCClearModuleBounce(cv);
     PACCSizeLog([NSString stringWithFormat:@"open squash playing on %lu views", (unsigned long)PACCSwipeModuleViews(cv).count]);
-    PACCAddModuleTapSquash(cv, 0.16);
+    PACCAddModuleOneWay(cv, 0.16, YES);
 }
 
 __attribute__((unused)) static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {

@@ -1629,6 +1629,7 @@ static BOOL PACLGIsScreenBackground(UIView *v) {
 
 static void PACRejectLG(UIView *v) {
     if (!v.superview || !PACCLIQGlassOn()) return;
+    if (PACIsLandscape()) return;   // landscape: leave the stock LiquidAss glass alone (our own glass rendered transparent there)
     if (PACLGIsScreenBackground(v)) return;
     BOOL inCC = NO;
     for (UIView *a = v.superview; a; a = a.superview) {
@@ -6881,6 +6882,7 @@ static void PACSyncClipRadii(UIView *mod) {
 
 static void PACSweepLG(void) {
     if (!PACCLIQGlassOn() || PACCFreeResizeActive()) return;
+    if (PACIsLandscape()) return;
     // the CC window is not always the key window: look at every window that hosts the overlay
     NSMutableArray<UIView *> *roots = [NSMutableArray array];
     NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
