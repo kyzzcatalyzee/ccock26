@@ -212,6 +212,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     NSUInteger _supTok;
     CGFloat _appliedOpacity, _appliedFresnel;
     BOOL _specHidden;
+    UIView *_edgeOverlay;
 }
 @property (nonatomic, assign) CGFloat glassCornerRadius;
 @property (nonatomic, assign) CGFloat blurOverride;
@@ -251,6 +252,11 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     [self applyGlassFilter];
+}
+
+- (void)willMoveToSuperview:(UIView *)newSuperview {
+    if (!newSuperview) { [_edgeOverlay removeFromSuperview]; _edgeOverlay = nil; }
+    [super willMoveToSuperview:newSuperview];
 }
 
 - (void)layoutSubviews {
@@ -492,7 +498,40 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
         _specLayer.mask = _specMask;
         [self.layer addSublayer:_specLayer];
     }
-    [self.layer insertSublayer:_darkLayer below:_specLayer];
+    // 0.8.160: sliders have an opaque fill that covers the glass edge: draw the dark line / specular on a transparent overlay ABOVE the slider content
+    {
+        UIView *hostV = self.superview;
+        BOOL onTop = NO;
+        if (hostV) {
+            NSMutableArray<UIView *> *sq = [NSMutableArray arrayWithArray:hostV.subviews];
+            NSUInteger sn = 0;
+            while (sq.count && sn++ < 40) {
+                UIView *sv = sq.firstObject; [sq removeObjectAtIndex:0];
+                if (sv == self || sv == _edgeOverlay) continue;
+                if ([NSStringFromClass(sv.class) containsString:@"SliderView"]) { onTop = YES; break; }
+                [sq addObjectsFromArray:sv.subviews];
+            }
+        }
+        CALayer *parent = self.layer;
+        if (onTop) {
+            if (!_edgeOverlay) {
+                _edgeOverlay = [UIView new];
+                _edgeOverlay.userInteractionEnabled = NO;
+                _edgeOverlay.backgroundColor = UIColor.clearColor;
+            }
+            if (_edgeOverlay.superview != hostV) [hostV addSubview:_edgeOverlay];
+            _edgeOverlay.frame = self.frame;
+            if (hostV.subviews.lastObject != _edgeOverlay) [hostV bringSubviewToFront:_edgeOverlay];
+            parent = _edgeOverlay.layer;
+        } else if (_edgeOverlay) {
+            [_edgeOverlay removeFromSuperview];
+            _edgeOverlay = nil;
+        }
+        if (_fresnelLayer.superlayer != parent) [parent insertSublayer:_fresnelLayer atIndex:0];
+        if (_darkLayer.superlayer != parent) [parent addSublayer:_darkLayer];
+        if (_specLayer.superlayer != parent) [parent addSublayer:_specLayer];
+        [parent insertSublayer:_darkLayer below:_specLayer];
+    }
 
     BOOL ios27 = PACCLIQSpecularIOS27();
     // 0.8.160: wide modules (2x1, 4x1 pills) carry the edge line at the left/right ends, not on top/bottom

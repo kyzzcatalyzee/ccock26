@@ -6863,6 +6863,13 @@ static void PACSyncClipRadii(UIView *mod) {
     while (q.count && seen++ < 150) {
         UIView *v = q.firstObject; [q removeObjectAtIndex:0];
         if ([NSStringFromClass(v.class) hasPrefix:@"LG"]) continue;
+        if ([NSStringFromClass(v.class) containsString:@"SliderView"] &&
+            fabs(v.bounds.size.width - ms.width) < 14.0 && fabs(v.bounds.size.height - ms.height) < 14.0) {
+            // 0.8.160: the white slider fill must never go past the module outline
+            v.layer.masksToBounds = YES;
+            v.layer.cornerRadius = R;
+            v.layer.cornerCurve = kCACornerCurveContinuous;
+        }
         if (fabs(v.bounds.size.width - ms.width) < 8.0 && fabs(v.bounds.size.height - ms.height) < 8.0 &&
             v.layer.cornerRadius > 1.0 && fabs(v.layer.cornerRadius - R) > 0.5) {
             v.layer.cornerRadius = R;

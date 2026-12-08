@@ -1180,6 +1180,16 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     if (stateChanged) PACCRelayoutStatusBars();
     // opening shows up as 0 -> 1 in the log (pstate 0 -> 1), or as 2/3 while the user pulls it open
     if (stateChanged && (((state == 2 || state == 3) && gPACCLastStable == 0) || (state == 1 && lastState && lastState.integerValue == 0))) PACCDumpBarItemsOpening();
+    {   // 0.8.160: opening / pulling Control Center plays the module squash (once per open)
+        static BOOL sOpenSquashed = NO;
+        BOOL opening = stateChanged && (((state == 2 || state == 3) && gPACCLastStable == 0) || (state == 1 && lastState && lastState.integerValue == 0));
+        if (opening && !sOpenSquashed && gEnabled && !gEditModeActive) {
+            sOpenSquashed = YES;
+            __weak UIViewController *wov = overlay;
+            dispatch_async(dispatch_get_main_queue(), ^{ UIViewController *o = wov; if (o) PACCOpenSquash(o); });
+        }
+        if (state == 0 || state == 1) sOpenSquashed = NO;
+    }
     if (gPACCClosingNow) PACCStartSBDiag();
     if (state == 0 || state == 1) PACCResetRestFixAll();
     if (state == 0 || state == 1) { gPACCLastStable = state; gPACCClosingNow = NO; gPACCTfLogCount = 0; gPACCStatusLand = 0.0; }

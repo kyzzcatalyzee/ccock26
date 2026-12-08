@@ -290,13 +290,13 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             CGFloat radii[2] = {0.26, 0.42};
             for (int i = 0; i < 2; i++) {
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
-                                                                startAngle:220.0 * M_PI / 180.0 endAngle:320.0 * M_PI / 180.0 clockwise:YES];
+                                                                startAngle:229.0 * M_PI / 180.0 endAngle:311.0 * M_PI / 180.0 clockwise:YES];
                 arc.lineWidth = s * 0.07; arc.lineCapStyle = kCGLineCapRound;
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
             [wedge moveToPoint:c];
-            [wedge addArcWithCenter:c radius:s * 0.13 startAngle:225.0 * M_PI / 180.0 endAngle:315.0 * M_PI / 180.0 clockwise:YES];
+            [wedge addArcWithCenter:c radius:s * 0.13 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
             [wedge closePath];
             wedge.lineWidth = s * 0.04; wedge.lineJoinStyle = kCGLineJoinRound;
             [wedge fill]; [wedge stroke];
@@ -461,7 +461,7 @@ extern BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius);
         _icon.image = PACBigIconForKey(_key, d * 0.50);
         _title.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
         _sub.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
-        CGFloat tw = MAX(0, w - 33.0);   // 0.8.160: text 5pt further right
+        CGFloat tw = MAX(0, w - 33.0);   // 0.8.160: title and the On/Off line under it are 5pt further right
         _sub.frame = CGRectMake(19.0, h - 21.0 - 15.0, tw, 15.0);
         _title.frame = CGRectMake(19.0, h - 21.0 - 15.0 - 18.0, tw, 18.0);
         return;

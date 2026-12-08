@@ -409,12 +409,16 @@ static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
 // 0.8.160: opening Control Center plays the same squash as tapping a page icon (every module stretches on its own centre and settles back)
 void PACCOpenSquash(UIViewController *overlay) {
     if (!overlay) return;
+    static CFTimeInterval sLast = 0;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - sLast < 0.6) return;   // the pstate hook and viewWillAppear both ask: play once
+    sLast = now;
     UIViewController *mc = ModuleCollection(overlay);
     UIView *cv = mc.view;
     if (!cv || cv.subviews.count == 0) return;
     [cv layoutIfNeeded];
     PACCClearModuleBounce(cv);
-    PACCAddModuleTapSquash(cv, 0.10);
+    PACCAddModuleTapSquash(cv, 0.12);
 }
 
 static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
