@@ -406,6 +406,15 @@ static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
     }
 }
 
+// 0.8.160: opening Control Center plays the same squash as tapping a page icon (every module stretches on its own centre and settles back)
+void PACCOpenSquash(UIViewController *overlay) {
+    if (!overlay) return;
+    UIViewController *mc = ModuleCollection(overlay);
+    UIView *cv = mc.view;
+    if (!cv || !cv.window || cv.subviews.count == 0) return;
+    PACCAddModuleTapSquash(cv, 0.10);
+}
+
 static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
     // arrives, goes ~5pt past the resting position in the direction it was travelling, then settles back
     CGFloat dir = (to.m42 > from.m42) ? 1.0 : -1.0;

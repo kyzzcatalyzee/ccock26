@@ -1620,8 +1620,16 @@ static BOOL PACHostHasBigConn(UIView *host) {
     return NO;
 }
 
+// 0.8.160: a LiquidAss view that spans the screen is the Control Center backdrop itself, not a module material: leave it alone
+static BOOL PACLGIsScreenBackground(UIView *v) {
+    CGSize sc = UIScreen.mainScreen.bounds.size;
+    CGSize sz = v.bounds.size;
+    return sz.width >= sc.width * 0.9 && sz.height >= sc.height * 0.4;
+}
+
 static void PACRejectLG(UIView *v) {
     if (!v.superview || !PACCLIQGlassOn()) return;
+    if (PACLGIsScreenBackground(v)) return;
     BOOL inCC = NO;
     for (UIView *a = v.superview; a; a = a.superview) {
         NSString *n = NSStringFromClass(a.class);
@@ -6893,7 +6901,7 @@ static void PACSweepLG(void) {
     while (q.count && seen++ < 8000) {
         UIView *x = q.firstObject; [q removeObjectAtIndex:0];
         if ([NSStringFromClass(x.class) isEqualToString:@"CCUIContentModuleContainerView"]) PACSyncClipRadii(x);
-        if ([NSStringFromClass(x.class) hasPrefix:@"LGLive"]) {
+        if ([NSStringFromClass(x.class) hasPrefix:@"LGLive"] && !PACLGIsScreenBackground(x)) {
             {
                 static NSMutableSet<NSString *> *seenS;
                 if (!seenS) seenS = [NSMutableSet set];
@@ -8104,6 +8112,13 @@ static UIView *PACCFindStatusBarView(UIView *root) {
     if (gEnabled && kPACPortScaleOn && [NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
         UIView *sbv = PACCFindStatusBarView(((UIViewController *)self).view);
         if (sbv) { [sbv.layer removeAllAnimations]; sbv.alpha = 1.0; }
+    }
+    if (gEnabled && !gEditModeActive && [NSStringFromClass(self.class) containsString:@"ControlCenterOverlayViewController"]) {
+        __weak UIViewController *wov = (UIViewController *)self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIViewController *ov = wov;
+            if (ov && !gEditModeActive) PACCOpenSquash(ov);
+        });
     }
 }
 

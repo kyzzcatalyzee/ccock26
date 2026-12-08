@@ -285,18 +285,18 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
                 [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:bw * 0.5] fill];
             }
         } else if ([kind isEqualToString:@"wifi"]) {
-            // 0.8.160: two round capped arcs plus the small wedge at the bottom (3 parts, like iOS 26)
-            CGPoint c = CGPointMake(s * 0.5, s * 0.76);
-            CGFloat radii[2] = {0.31, 0.51};
+            // 0.8.160: flat wide fan like the iOS 26 reference: two round capped arcs plus a small wedge
+            CGPoint c = CGPointMake(s * 0.5, s * 0.745);
+            CGFloat radii[2] = {0.30, 0.47};
             for (int i = 0; i < 2; i++) {
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
-                                                                startAngle:222.0 * M_PI / 180.0 endAngle:318.0 * M_PI / 180.0 clockwise:YES];
-                arc.lineWidth = s * 0.10; arc.lineCapStyle = kCGLineCapRound;
+                                                                startAngle:213.0 * M_PI / 180.0 endAngle:327.0 * M_PI / 180.0 clockwise:YES];
+                arc.lineWidth = s * 0.085; arc.lineCapStyle = kCGLineCapRound;
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
             [wedge moveToPoint:c];
-            [wedge addArcWithCenter:c radius:s * 0.17 startAngle:222.0 * M_PI / 180.0 endAngle:318.0 * M_PI / 180.0 clockwise:YES];
+            [wedge addArcWithCenter:c radius:s * 0.14 startAngle:213.0 * M_PI / 180.0 endAngle:327.0 * M_PI / 180.0 clockwise:YES];
             [wedge closePath];
             wedge.lineWidth = s * 0.05; wedge.lineJoinStyle = kCGLineJoinRound;
             [wedge fill]; [wedge stroke];
@@ -2448,6 +2448,7 @@ static BOOL PACBigHoldsContainer(UIView *v, int depth) {
 // 0.8.160: panels (stock material, LiquidAss, our own glass) that sit OUTSIDE the module container but behind the opened Connectivity
 static void PACBigOuterPlates(UIView *mine, BOOL hide) {
     if (!mine) return;
+    if (hide && PACCLandscapeNow()) return;   // landscape: never touch plates (they were the whole CC backdrop)
     Class cc = NSClassFromString(@"CCUIContentModuleContainerView");
     UIView *container = mine.superview;
     while (container && cc && ![container isKindOfClass:cc]) container = container.superview;
@@ -2474,6 +2475,7 @@ static void PACBigOuterPlates(UIView *mine, BOOL hide) {
             if (f.size.width >= screenW * 0.97) continue;
             CGRect in = CGRectIntersection(f, mf);
             if (CGRectIsNull(in) || in.size.width * in.size.height < mf.size.width * mf.size.height * 0.5) continue;
+            if (f.size.width * f.size.height > mf.size.width * mf.size.height * 1.8) continue;   // only panels about the size of the card, never a backdrop
             if (PACBigHoldsContainer(s, 4)) continue;
             s.hidden = YES;
             objc_setAssociatedObject(s, &kPACOuterHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
