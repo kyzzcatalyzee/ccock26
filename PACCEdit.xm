@@ -1647,8 +1647,19 @@ static void PACInstallGlassFix(void) {
     static BOOL done = NO;
     if (done) return;
     Class glass = NSClassFromString(@"LGLiveBackdropView");
-    if (!glass) return;
+    if (!glass) {
+        unsigned int cnt = 0;
+        Class *list = objc_copyClassList(&cnt);
+        for (unsigned int i = 0; i < cnt && !glass; i++) if ([NSStringFromClass(list[i]) hasSuffix:@"LGLiveBackdropView"]) glass = list[i];
+        free(list);
+    }
+    if (!glass) {
+        static BOOL noted;
+        if (!noted) { noted = YES; PACCSizeLog(@"glass fix: LGLiveBackdropView class not found yet"); }
+        return;
+    }
     done = YES;
+    PACCSizeLog([NSString stringWithFormat:@"glass fix installed on %@", NSStringFromClass(glass)]);
     PACSwizzleAfter(glass, @selector(layoutSubviews), ^(UIView *v) { PACFixGlassRadius(v); });
     PACSwizzleAfter(glass, NSSelectorFromString(@"updateSpecular"), ^(UIView *v) { PACFixGlassRadius(v); });
     PACSwizzleAfter(glass, @selector(didMoveToWindow), ^(UIView *v) { if (v.window) PACFixGlassRadius(v); });
@@ -6865,6 +6876,12 @@ static void PACSweepLG(void) {
         if (ovw && ovw.view.window) [roots addObject:ovw.view];
     }
     if (!roots.count) return;
+    for (UIView *rv in roots) {
+        UIView *mc = [rv viewWithTag:190200];
+        int up = 0;
+        for (UIView *a = mc.superview; mc && a && up < 14; a = a.superview, up++)
+            for (UIView *sv in [a.subviews copy]) if ([NSStringFromClass(sv.class) isEqualToString:@"PACCLIQGlassView"]) { sv.layer.filters = nil; [sv removeFromSuperview]; }
+    }
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithArray:roots];
     NSUInteger seen = 0;
     while (q.count && seen++ < 8000) {

@@ -709,8 +709,21 @@ BOOL PACCLIQViewHasLG(UIView *host) {
     return host && PACCLIQShouldGlass() && PACCLIQModuleHasLG(host);
 }
 
+// the opened Connectivity (PACBigConn, tag 190200) has no panel background: no glass on any host above it
+static BOOL PACCLIQHostHasExpandedConn(UIView *host) {
+    int up = 0;
+    for (UIView *a = host; a && up < 14; a = a.superview, up++) {
+        if ([a viewWithTag:190200]) {
+            for (UIView *sv in [a.subviews copy]) if ([sv isKindOfClass:PACCLIQGlassView.class]) { sv.layer.filters = nil; [sv removeFromSuperview]; }
+            return YES;
+        }
+    }
+    return NO;
+}
+
 BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius) {
     if (!host) return NO;
+    if (PACCLIQHostHasExpandedConn(host)) return NO;
     sPACCLIQForceOwn = YES;
     PACCLIQGlassView *glass = PACCLIQInstallGlass(host, radius);
     sPACCLIQForceOwn = NO;
@@ -719,6 +732,7 @@ BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius) {
 
 BOOL PACCLIQApplyGlass(UIView *host, CGFloat radius) {
     if (!host) return NO;
+    if (PACCLIQHostHasExpandedConn(host)) return NO;
     PACCLIQGlassView *glass = PACCLIQInstallGlass(host, radius);
     if (!glass && PACCLIQShouldGlass() && PACCLIQModuleHasLG(host)) return YES;
     return glass && [glass filterIsLive];

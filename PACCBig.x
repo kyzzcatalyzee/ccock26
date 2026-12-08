@@ -2495,14 +2495,10 @@ void PACCBigConfigureExpanded(UIViewController *controller, BOOL expanded) {
             });
         }
     }
-    {
-        // 0.8.160: the opened Connectivity uses the same size as the 4x7 page module (4 cells x 7 cells), centred, not the whole expanded area
-        CGRect rb = root.bounds;
-        CGFloat cell = PACCGridCell(), gp = PACCGridGap();
-        CGFloat Wd = 4.0 * cell + 3.0 * gp, Hd = 7.0 * cell + 6.0 * gp;
-        if (PACCLandscapeNow() || Wd < 100.0 || Hd < 100.0 || Wd > rb.size.width + 1.0 || Hd > rb.size.height + 1.0) mine.frame = rb;
-        else mine.frame = CGRectMake(round((rb.size.width - Wd) * 0.5), round((rb.size.height - Hd) * 0.5), Wd, Hd);
-    }
+    mine.transform = CGAffineTransformIdentity;
+    mine.frame = root.bounds;
+    // 0.8.160: pages show the modules scaled (PACSS); the opened Connectivity gets the same scale so its tiles are the same size as the 4x7 page module
+    mine.transform = PACCLandscapeNow() ? CGAffineTransformIdentity : CGAffineTransformMakeScale(PACSS(), PACSS());
     {
         UIView *c = root.superview; Class cc = NSClassFromString(@"CCUIContentModuleContainerView");
         while (c && cc && ![c isKindOfClass:cc]) c = c.superview;
