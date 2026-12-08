@@ -274,6 +274,26 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             }
             path.lineWidth = s * 0.085; path.lineCapStyle = kCGLineCapRound; path.lineJoinStyle = kCGLineJoinRound;
             [path stroke];
+        } else if ([kind isEqualToString:@"cell"]) {
+            // 0.8.160: four pill shaped bars like iOS 26
+            CGFloat bw = s * 0.15, gap = s * 0.075, x0 = (s - (bw * 4.0 + gap * 3.0)) * 0.5;
+            CGFloat hs[4] = {0.26, 0.42, 0.60, 0.80};
+            for (int i = 0; i < 4; i++) {
+                CGFloat h = s * hs[i];
+                CGRect r = CGRectMake(x0 + i * (bw + gap), s * 0.9 - h, bw, h);
+                [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:bw * 0.5] fill];
+            }
+        } else if ([kind isEqualToString:@"wifi"]) {
+            // 0.8.160: round capped arcs and a round dot (pill ends) instead of the square SF Symbol ends
+            CGPoint c = CGPointMake(s * 0.5, s * 0.80);
+            CGFloat radii[3] = {0.24, 0.42, 0.60};
+            for (int i = 0; i < 3; i++) {
+                UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
+                                                                startAngle:225.0 * M_PI / 180.0 endAngle:315.0 * M_PI / 180.0 clockwise:YES];
+                arc.lineWidth = s * 0.11; arc.lineCapStyle = kCGLineCapRound;
+                [arc stroke];
+            }
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(c.x - s * 0.075, c.y - s * 0.075, s * 0.15, s * 0.15)] fill];
         } else {
             CGPoint c = CGPointMake(s * 0.5, s * 0.56);
             CGFloat radii[3] = {0.15, 0.28, 0.41};
@@ -293,8 +313,8 @@ static UIImage *PACBigIconForKey(NSString *key, CGFloat pt) {
     if ([key isEqualToString:@"ringer"])    return PACBigSymbol(@[@"bell.fill"], pt);
     if ([key isEqualToString:@"ringeroff"]) return PACBigSymbol(@[@"bell.slash.fill"], pt);
     if ([key isEqualToString:@"air"])     return PACBigSymbol(@[@"airplane"], pt);
-    if ([key isEqualToString:@"wifi"])    return PACBigSymbol(@[@"wifi"], pt);
-    if ([key isEqualToString:@"cell"])    return PACCGlyphPNG(@"cellularbars") ?: PACBigSymbol(@[@"cellularbars", @"antenna.radiowaves.left.and.right"], pt);
+    if ([key isEqualToString:@"wifi"])    return PACBigDrawn(@"wifi", pt);
+    if ([key isEqualToString:@"cell"])    return PACBigDrawn(@"cell", pt);
     if ([key isEqualToString:@"bt"])      return PACBigDrawn(@"bt", pt);
     if ([key isEqualToString:@"airdrop"]) return PACBigSymbol(@[@"airdrop"], pt) ?: PACBigDrawn(@"airdrop", pt);
     if ([key isEqualToString:@"vpn"]) {
@@ -2409,6 +2429,54 @@ static void PACBigDropPlatter(UIView *root, UIView *mine) {
     }
 }
 
+static const char kPACOuterHiddenKey = 0;
+
+static BOOL PACBigHoldsContainer(UIView *v, int depth) {
+    static Class cc; if (!cc) cc = NSClassFromString(@"CCUIContentModuleContainerView");
+    if (cc && [v isKindOfClass:cc]) return YES;
+    if (depth <= 0) return NO;
+    for (UIView *s in v.subviews) if (PACBigHoldsContainer(s, depth - 1)) return YES;
+    return NO;
+}
+
+// 0.8.160: panels (stock material, LiquidAss, our own glass) that sit OUTSIDE the module container but behind the opened Connectivity
+static void PACBigOuterPlates(UIView *mine, BOOL hide) {
+    if (!mine) return;
+    Class cc = NSClassFromString(@"CCUIContentModuleContainerView");
+    UIView *container = mine.superview;
+    while (container && cc && ![container isKindOfClass:cc]) container = container.superview;
+    if (!container) return;
+    UIView *root = mine.superview ?: mine;
+    CGRect mf = [root convertRect:root.bounds toView:nil];
+    CGFloat screenW = UIScreen.mainScreen.bounds.size.width;
+    UIView *child = container;
+    int up = 0;
+    for (UIView *p = container.superview; p && up < 10; child = p, p = p.superview, up++) {
+        for (UIView *s in p.subviews) {
+            if (s == child) continue;
+            BOOL flagged = objc_getAssociatedObject(s, &kPACOuterHiddenKey) != nil;
+            if (!hide) {
+                if (flagged) { s.hidden = NO; objc_setAssociatedObject(s, &kPACOuterHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+                continue;
+            }
+            if (s.hidden) continue;
+            NSString *n = NSStringFromClass(s.class);
+            if (!([n containsString:@"Material"] || [n containsString:@"Backdrop"] || [n containsString:@"Background"] ||
+                  [n containsString:@"Blur"] || [n containsString:@"Platter"] || [n containsString:@"Glass"] ||
+                  [n hasPrefix:@"LG"] || [n containsString:@"VisualEffect"])) continue;
+            CGRect f = [s convertRect:s.bounds toView:nil];
+            if (f.size.width >= screenW * 0.97) continue;
+            CGRect in = CGRectIntersection(f, mf);
+            if (CGRectIsNull(in) || in.size.width * in.size.height < mf.size.width * mf.size.height * 0.5) continue;
+            if (PACBigHoldsContainer(s, 4)) continue;
+            s.hidden = YES;
+            objc_setAssociatedObject(s, &kPACOuterHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+}
+
+static NSTimer *sPACBigPlateTimer;
+
 static const char kPACChromeKey = 0;
 static const char kPACHiddenKey = 0;
 
@@ -2468,6 +2536,7 @@ void PACCBigConfigureExpanded(UIViewController *controller, BOOL expanded) {
     if (!expanded) {
         if (mine && !mine.hidden) {
             PACBigHideModuleMaterialEx(root, NO, YES);
+            PACBigOuterPlates(mine, NO);
             mine.hidden = YES;
             UIView *c = root.superview; Class cc = NSClassFromString(@"CCUIContentModuleContainerView");
             while (c && cc && ![c isKindOfClass:cc]) c = c.superview;
@@ -2501,6 +2570,18 @@ void PACCBigConfigureExpanded(UIViewController *controller, BOOL expanded) {
                 if (r && m2 && !m2.hidden && m2.window) { PACBigHideModuleMaterialEx(r, YES, YES); PACBigDropPlatter(r, (PACBigConn *)m2); }
             });
         }
+    }
+    {
+        __weak PACBigConn *wm = mine;
+        [sPACBigPlateTimer invalidate];
+        sPACBigPlateTimer = [NSTimer scheduledTimerWithTimeInterval:0.12 repeats:YES block:^(NSTimer *t) {
+            PACBigConn *m = wm;
+            if (!m || m.hidden || !m.window) { [t invalidate]; if (sPACBigPlateTimer == t) sPACBigPlateTimer = nil; return; }
+            UIView *c = m.superview.superview; Class cc2 = NSClassFromString(@"CCUIContentModuleContainerView");
+            while (c && cc2 && ![c isKindOfClass:cc2]) c = c.superview;
+            PACCBigStripContainer(c);
+            PACBigOuterPlates(m, YES);
+        }];
     }
     mine.transform = CGAffineTransformIdentity;
     mine.frame = root.bounds;

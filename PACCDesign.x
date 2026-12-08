@@ -107,6 +107,8 @@ static UIImage *PACCDesignSunImage(float value, UIColor *color) {
         CGContextFillEllipseInRect(c, CGRectMake(m.x - core, m.y - core, core * 2.0, core * 2.0));
         CGFloat d0 = 11.5 + 1.5 * v;
         CGFloat len = 5.5 * v;
+        // rays are a little faded compared to the core (like the iOS reference)
+        [[color colorWithAlphaComponent:0.72] setStroke];
         CGContextSetLineWidth(c, 3.0);
         CGContextSetLineCap(c, kCGLineCapRound);
         for (int i = 0; i < 8; i++) {
@@ -143,10 +145,10 @@ static void PACCDesignColorSliderGlyph(UIView *slider, float value, BOOL animate
     }
 
     UIColor *color = value >= 0.20f
-        ? (brightness ? UIColor.systemYellowColor : [UIColor colorWithRed:0.25 green:0.74 blue:1.0 alpha:1.0])
+        ? (brightness ? [UIColor colorWithRed:0.965 green:0.80 blue:0.27 alpha:1.0] : [UIColor colorWithRed:0.25 green:0.74 blue:1.0 alpha:1.0])
         : UIColor.whiteColor;
 
-    UIImageSymbolConfiguration *sizeCfg = [UIImageSymbolConfiguration configurationWithPointSize:24.0 weight:UIImageSymbolWeightRegular];
+    UIImageSymbolConfiguration *sizeCfg = [UIImageSymbolConfiguration configurationWithPointSize:31.0 weight:UIImageSymbolWeightRegular];
     UIImage *image;
     if (brightness) {
         image = PACCDesignSunImage(value, color);

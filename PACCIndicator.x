@@ -573,6 +573,20 @@ static NSArray<UIView *> *PACCOverlayScrollers(UIViewController *overlay) {
     return out;
 }
 
+static void PACCLockNativeScroll(UIViewController *overlay) {
+    id sv = nil;
+    @try { sv = [(id)overlay valueForKey:@"overlayScrollView"]; } @catch (__unused NSException *e) {}
+    UIView *cv = ModuleCollection(overlay).view;
+    for (id o in @[sv ?: NSNull.null, cv ?: NSNull.null]) {
+        if (![o isKindOfClass:UIScrollView.class]) continue;
+        UIScrollView *u = (UIScrollView *)o;
+        if (u.scrollEnabled) u.scrollEnabled = NO;
+        u.alwaysBounceVertical = NO;
+        CGFloat rest0 = -u.adjustedContentInset.top;
+        if (u.contentOffset.y != rest0) u.contentOffset = CGPointMake(u.contentOffset.x, rest0);
+    }
+}
+
 static void PACCBindOtherPans(UIViewController *overlay, UIGestureRecognizer *ours) {
     UIView *host = overlay.view;
     if (!gPACCBoundPans) gPACCBoundPans = [NSHashTable weakObjectsHashTable];
@@ -625,6 +639,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     pan.cancelsTouchesInView = NO;
     pan.delegate = self;
     [target addGestureRecognizer:pan];
+    PACCLockNativeScroll(self.overlay);
     objc_setAssociatedObject(self, kPACCSwipeKey, pan, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(self, kPACCSwipeRecKey, pan, OBJC_ASSOCIATION_ASSIGN);
 }
@@ -753,9 +768,10 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     if (gr == objc_getAssociatedObject(self, kPACCSwipeRecKey) && self.overlay.view) {
         UIView *host = self.overlay.view;
         PACCBindOtherPans(self.overlay, gr);
+        PACCLockNativeScroll(self.overlay);
         CGPoint p = [touch locationInView:self.overlay.view];
         CGFloat topCut = PACCIndicatorIsLandscape() ? 44.0 : 60.0;
-        CGFloat bottomCut = PACCIndicatorIsLandscape() ? 24.0 : 110.0;
+        CGFloat bottomCut = PACCIndicatorIsLandscape() ? 24.0 : 34.0;
         if (p.y < topCut || p.y > CGRectGetHeight(self.overlay.view.bounds) - bottomCut) return NO;
     }
     return YES;
