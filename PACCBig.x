@@ -275,25 +275,31 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             path.lineWidth = s * 0.085; path.lineCapStyle = kCGLineCapRound; path.lineJoinStyle = kCGLineJoinRound;
             [path stroke];
         } else if ([kind isEqualToString:@"cell"]) {
-            // 0.8.160: four pill shaped bars like iOS 26
-            CGFloat bw = s * 0.15, gap = s * 0.075, x0 = (s - (bw * 4.0 + gap * 3.0)) * 0.5;
-            CGFloat hs[4] = {0.26, 0.42, 0.60, 0.80};
+            // 0.8.160: four short pill bars (wider than tall) like iOS 26
+            CGFloat bw = s * 0.16, gap = s * 0.08, x0 = (s - (bw * 4.0 + gap * 3.0)) * 0.5;
+            CGFloat hs[4] = {0.23, 0.35, 0.47, 0.59};
+            CGFloat base = s * 0.5 + s * 0.295;
             for (int i = 0; i < 4; i++) {
                 CGFloat h = s * hs[i];
-                CGRect r = CGRectMake(x0 + i * (bw + gap), s * 0.9 - h, bw, h);
+                CGRect r = CGRectMake(x0 + i * (bw + gap), base - h, bw, h);
                 [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:bw * 0.5] fill];
             }
         } else if ([kind isEqualToString:@"wifi"]) {
-            // 0.8.160: round capped arcs and a round dot (pill ends) instead of the square SF Symbol ends
-            CGPoint c = CGPointMake(s * 0.5, s * 0.80);
-            CGFloat radii[3] = {0.24, 0.42, 0.60};
-            for (int i = 0; i < 3; i++) {
+            // 0.8.160: two round capped arcs plus the small wedge at the bottom (3 parts, like iOS 26)
+            CGPoint c = CGPointMake(s * 0.5, s * 0.76);
+            CGFloat radii[2] = {0.31, 0.51};
+            for (int i = 0; i < 2; i++) {
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
-                                                                startAngle:225.0 * M_PI / 180.0 endAngle:315.0 * M_PI / 180.0 clockwise:YES];
-                arc.lineWidth = s * 0.11; arc.lineCapStyle = kCGLineCapRound;
+                                                                startAngle:222.0 * M_PI / 180.0 endAngle:318.0 * M_PI / 180.0 clockwise:YES];
+                arc.lineWidth = s * 0.10; arc.lineCapStyle = kCGLineCapRound;
                 [arc stroke];
             }
-            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(c.x - s * 0.075, c.y - s * 0.075, s * 0.15, s * 0.15)] fill];
+            UIBezierPath *wedge = [UIBezierPath bezierPath];
+            [wedge moveToPoint:c];
+            [wedge addArcWithCenter:c radius:s * 0.17 startAngle:222.0 * M_PI / 180.0 endAngle:318.0 * M_PI / 180.0 clockwise:YES];
+            [wedge closePath];
+            wedge.lineWidth = s * 0.05; wedge.lineJoinStyle = kCGLineJoinRound;
+            [wedge fill]; [wedge stroke];
         } else {
             CGPoint c = CGPointMake(s * 0.5, s * 0.56);
             CGFloat radii[3] = {0.15, 0.28, 0.41};
@@ -448,11 +454,11 @@ extern BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius);
     }
     if (_tall) {
         self.layer.cornerRadius = MIN(33.0, h * 0.5);   // Connectivity boxes: radius 33
-        CGFloat d = 38.0;
+        CGFloat d = 46.0;   // 0.8.160: bigger disc (was 38) and bigger glyph
         _icon.frame = CGRectMake(14.0, 14.0, d, d);
         _icon.layer.cornerRadius = d * 0.5;
         _icon.layer.masksToBounds = YES;
-        _icon.image = PACBigIconForKey(_key, d * 0.46);
+        _icon.image = PACBigIconForKey(_key, d * 0.50);
         _title.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
         _sub.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
         CGFloat tw = MAX(0, w - 28.0);
