@@ -295,8 +295,9 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
-            [wedge moveToPoint:c];
-            [wedge addArcWithCenter:c radius:s * 0.05 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
+            CGPoint wc = CGPointMake(c.x, c.y - s * 0.04);   // wedge sits a little higher so it is centred under the arcs
+            [wedge moveToPoint:wc];
+            [wedge addArcWithCenter:wc radius:s * 0.05 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
             [wedge closePath];
             wedge.lineWidth = s * 0.08; wedge.lineJoinStyle = kCGLineJoinRound;
             [wedge fill]; [wedge stroke];
@@ -319,7 +320,7 @@ static UIImage *PACBigIconForKey(NSString *key, CGFloat pt) {
     if ([key isEqualToString:@"ringer"])    return PACBigSymbol(@[@"bell.fill"], pt);
     if ([key isEqualToString:@"ringeroff"]) return PACBigSymbol(@[@"bell.slash.fill"], pt);
     if ([key isEqualToString:@"air"])     return PACBigSymbol(@[@"airplane"], pt);
-    if ([key isEqualToString:@"wifi"])    return PACBigDrawn(@"wifi", pt);
+    if ([key isEqualToString:@"wifi"])    return PACBigDrawn(@"wifi", pt + 5.0);
     if ([key isEqualToString:@"cell"])    return PACBigDrawn(@"cell", pt);
     if ([key isEqualToString:@"bt"])      return PACBigDrawn(@"bt", pt);
     if ([key isEqualToString:@"airdrop"]) return PACBigSymbol(@[@"airdrop"], pt) ?: PACBigDrawn(@"airdrop", pt);

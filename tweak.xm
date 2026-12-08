@@ -2015,11 +2015,57 @@ static void PACCAddBounce(UIView *slider) {
     [slider addGestureRecognizer:obs];
 }
 
+// 0.8.160: the stretch is driven by the slider's own gesture recognizers (an extra target on them, no behaviour change), so it fires on every
+// drag event even when the passive observer did not get the touches.
+@interface PACCSliderTarget : NSObject
++ (instancetype)shared;
+- (void)handle:(UIGestureRecognizer *)gr;
+@end
+
+@implementation PACCSliderTarget
++ (instancetype)shared {
+    static PACCSliderTarget *t; static dispatch_once_t once;
+    dispatch_once(&once, ^{ t = [PACCSliderTarget new]; });
+    return t;
+}
+- (void)handle:(UIGestureRecognizer *)gr {
+    UIView *v = gr.view;
+    if (!v || !v.superview || !gEnabled || !gSliderBounceEnabled) return;
+    UIGestureRecognizerState st = gr.state;
+    if (st == UIGestureRecognizerStateEnded || st == UIGestureRecognizerStateCancelled || st == UIGestureRecognizerStateFailed) { PACCReleaseStretch(v); return; }
+    if (st != UIGestureRecognizerStateBegan && st != UIGestureRecognizerStateChanged) return;
+    if (gCCAModuleExpanded) { PACCReleaseStretch(v); return; }
+    CGFloat H = v.bounds.size.height;
+    if (H < 1) return;
+    CGFloat top = v.center.y - H / 2, bottom = v.center.y + H / 2;
+    CGFloat y = [gr locationInView:v.superview].y;
+    CGFloat over = 0; int dir = 0;
+    if (y < top) { over = top - y; dir = 1; }
+    else if (y > bottom) { over = y - bottom; dir = -1; }
+    PACCApplyStretch(v, over, dir);
+}
+@end
+
+static const void *kPACCTargetAdded = &kPACCTargetAdded;
+static void PACCAttachStretchTargets(UIView *sv) {
+    for (UIGestureRecognizer *gr in [sv.gestureRecognizers copy]) {
+        if ([gr isKindOfClass:PACCStretchObserver.class]) continue;
+        if (objc_getAssociatedObject(gr, kPACCTargetAdded)) continue;
+        objc_setAssociatedObject(gr, kPACCTargetAdded, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [gr addTarget:PACCSliderTarget.shared action:@selector(handle:)];
+    }
+}
+
 %hook CCUIBaseSliderView
 - (void)didMoveToWindow {
     %orig;
     UIView *sv = (UIView *)(id)self;
-    if (sv.window && gEnabled && PACCInControlCenter(sv)) PACCAddBounce(sv);
+    if (sv.window && gEnabled && PACCInControlCenter(sv)) { PACCAddBounce(sv); PACCAttachStretchTargets(sv); }
+}
+- (void)layoutSubviews {
+    %orig;
+    UIView *sv = (UIView *)(id)self;
+    if (sv.window && gEnabled && gSliderBounceEnabled) PACCAttachStretchTargets(sv);
 }
 %end
 
