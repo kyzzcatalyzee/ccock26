@@ -258,7 +258,21 @@ static UIImage *PACBigSymbol(NSArray<NSString *> *names, CGFloat pt) {
     return nil;
 }
 
+static UIImage *PACBigDrawnRaw(NSString *kind, CGFloat pt);
+// 0.8.160: drawn glyphs are cached: layout asks for them on every pass and redrawing made opening the Control Center heavy
 static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
+    static NSCache<NSString *, UIImage *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; });
+    NSString *key = [NSString stringWithFormat:@"%@|%.2f|%.1f", kind, pt, UIScreen.mainScreen.scale];
+    UIImage *hit = [cache objectForKey:key];
+    if (hit) return hit;
+    UIImage *img = PACBigDrawnRaw(kind, pt);
+    if (img) [cache setObject:img forKey:key];
+    return img;
+}
+
+static UIImage *PACBigDrawnRaw(NSString *kind, CGFloat pt) {
     CGFloat s = ceil(pt * 1.4);
     UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(s, s) format:fmt];
@@ -289,14 +303,14 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             CGPoint c = CGPointMake(s * 0.5, s * 0.72 + 2.0);   // 0.8.160: the whole Wi-Fi glyph sits 2pt lower
             CGFloat radii[2] = {0.27, 0.455};   // 0.8.160: rows closer together
             for (int i = 0; i < 2; i++) {
-                CGFloat half = (i == 0) ? 39.0 : 41.0;   // 0.8.160: curve +2 degrees; the inner line is the shorter one so it fits the wedge
+                CGFloat half = (i == 0) ? 40.0 : 42.0;   // 0.8.160: curve +2 degrees; the inner line is the shorter one so it fits the wedge
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
                                                                 startAngle:(270.0 - half) * M_PI / 180.0 endAngle:(270.0 + half) * M_PI / 180.0 clockwise:YES];
                 arc.lineWidth = s * 0.10; arc.lineCapStyle = kCGLineCapRound;
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
-            CGPoint wc = CGPointMake(c.x, c.y - s * 0.03);   // wedge sits a little higher so it is centred under the arcs
+            CGPoint wc = CGPointMake(c.x, c.y - s * 0.01);   // wedge sits a little higher so it is centred under the arcs
             [wedge moveToPoint:CGPointMake(wc.x + s * 0.012 * cos(220.0 * M_PI / 180.0), wc.y + s * 0.012 * sin(220.0 * M_PI / 180.0))];
             [wedge addArcWithCenter:wc radius:s * 0.095 startAngle:220.0 * M_PI / 180.0 endAngle:320.0 * M_PI / 180.0 clockwise:YES];
             [wedge addArcWithCenter:wc radius:s * 0.012 startAngle:320.0 * M_PI / 180.0 endAngle:220.0 * M_PI / 180.0 clockwise:NO];   // blunt end, not a sharp tip

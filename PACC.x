@@ -397,7 +397,7 @@ static void PACCReplaceMiniGlyph(UIView *root, NSString *symbol, NSString *fallb
         mine.userInteractionEnabled = NO;
         [button addSubview:mine];
     }
-    mine.image = [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    if (mine.image != img && !(custom && mine.image == custom)) mine.image = custom ? custom : [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     mine.tintColor = on ? UIColor.whiteColor : [UIColor.whiteColor colorWithAlphaComponent:0.55];
     mine.frame = button.bounds;
     mine.hidden = NO;
@@ -614,7 +614,7 @@ void PACCConfigureConnectivity(UIViewController *controller) {
         PACCScaleMiniGlyphs(view, 1.2);
         if (slot != 1) PACCReplaceMiniGlyph(view, slot == 0 ? @"cellularbars" : @"personalhotspot",
                              slot == 0 ? @"antenna.radiowaves.left.and.right" : @"personalhotspot", cell,
-                             slot == 0 ? PACCBigDrawnGlyph(@"cell", cell * 0.36) : nil);   // 0.8.160: same pill bars as the opened card
+                             slot == 0 ? PACCBigDrawnGlyph(@"cell", cell * 0.36 + 5.0) : nil);   // 0.8.160: same pill bars as the opened card
         [root bringSubviewToFront:view];
         slot++;
     }
