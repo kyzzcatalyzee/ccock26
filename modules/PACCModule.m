@@ -37,7 +37,52 @@ __attribute__((unused)) static UIImage *PACCModPNG(NSString *name) {
     return nil;
 }
 
+#if PACC_KIND == 0 || PACC_KIND == 1
+// 0.8.160: same drawn glyphs as the opened Connectivity card (pill bars / round capped arcs with a small wedge)
+static UIImage *PACCModDrawn(CGFloat pt) {
+#if PACC_KIND == 0
+    pt += 5.0;
+#endif
+    CGFloat s = ceil(pt * 1.4);
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat preferredFormat];
+    UIImage *img = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(s, s) format:fmt] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [UIColor.blackColor setStroke];
+        [UIColor.blackColor setFill];
+#if PACC_KIND == 1
+        CGFloat bw = s * 0.14, gap = s * 0.07, x0 = (s - (bw * 4.0 + gap * 3.0)) * 0.5;
+        CGFloat hs[4] = {0.20, 0.31, 0.41, 0.52};
+        CGFloat base = s * 0.5 + s * 0.26;
+        for (int i = 0; i < 4; i++) {
+            CGFloat h = s * hs[i];
+            CGRect r = CGRectMake(x0 + i * (bw + gap), base - h, bw, h);
+            [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:bw * 0.5] fill];
+        }
+#else
+        CGPoint c = CGPointMake(s * 0.5, s * 0.72);
+        CGFloat radii[2] = {0.275, 0.42};
+        for (int i = 0; i < 2; i++) {
+            UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
+                                                            startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
+            arc.lineWidth = s * 0.07; arc.lineCapStyle = kCGLineCapRound;
+            [arc stroke];
+        }
+        UIBezierPath *wedge = [UIBezierPath bezierPath];
+        CGPoint wc = CGPointMake(c.x, c.y - s * 0.064);
+        [wedge moveToPoint:wc];
+        [wedge addArcWithCenter:wc radius:s * 0.062 startAngle:224.0 * M_PI / 180.0 endAngle:316.0 * M_PI / 180.0 clockwise:YES];
+        [wedge closePath];
+        wedge.lineWidth = s * 0.08; wedge.lineJoinStyle = kCGLineJoinRound;
+        [wedge fill]; [wedge stroke];
+#endif
+    }];
+    return [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+#endif
+
 static UIImage *PACCModGlyph(CGFloat pt) {
+#if PACC_KIND == 0 || PACC_KIND == 1
+    return PACCModDrawn(pt);
+#endif
     __unused UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:pt weight:UIImageSymbolWeightSemibold];
 #if PACC_KIND == 0
     UIImage *i = [UIImage systemImageNamed:@"wifi" withConfiguration:cfg];
