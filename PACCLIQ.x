@@ -205,6 +205,8 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
 @interface PACCLIQGlassView : UIView {
     CAGradientLayer *_specLayer, *_darkLayer, *_fresnelLayer;
     CAShapeLayer *_specMask, *_darkMask, *_edgeLayer;
+    CALayer *_glowLayer;   // 0.8.160: faint light glow just inside the edge
+    CAShapeLayer *_glowMask;
     NSString *_appliedType;
     CGFloat _appliedScale, _appliedBlur;
     int _appliedMode;
@@ -273,6 +275,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     if (_darkLayer) [a addObject:_darkLayer];
     if (_fresnelLayer) [a addObject:_fresnelLayer];
     if (_edgeLayer) [a addObject:_edgeLayer];
+    if (_glowLayer) [a addObject:_glowLayer];
     return a;
 }
 
@@ -441,19 +444,19 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     }
     if (_suppressed) {
         _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
-        _edgeLayer.hidden = YES;
+        _edgeLayer.hidden = YES; _glowLayer.hidden = YES;
         return;
     }
 
     if (mode == 0 || !PACCLIQShouldGlass()) {
         _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
-        _edgeLayer.hidden = YES;
+        _edgeLayer.hidden = YES; _glowLayer.hidden = YES;
         return;
     }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (mode == 1) {
-        _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
+        _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES; _glowLayer.hidden = YES;
         if (!_edgeLayer) { _edgeLayer = [CAShapeLayer layer]; [self.layer addSublayer:_edgeLayer]; }
         _edgeLayer.hidden = NO;
         _edgeLayer.frame = rect;
@@ -592,6 +595,34 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     _specLayer.frame = sr;
     _specMask.frame = CGRectMake(0, 0, sr.size.width, sr.size.height);
     _specMask.cornerRadius = srad; _specMask.cornerCurve = curve;
+    {   // soft glow just inside the edge: three stacked strokes (wide and faint to narrow and brighter), clipped to the module outline
+        if (!_glowLayer) {
+            _glowLayer = [CALayer layer];
+            _glowLayer.allowsEdgeAntialiasing = YES;
+            _glowMask = [CAShapeLayer layer];
+            _glowMask.fillColor = UIColor.blackColor.CGColor;
+            _glowLayer.mask = _glowMask;
+            CGFloat gw[3] = {12.0, 6.0, 2.5};
+            CGFloat ga[3] = {0.05, 0.07, 0.10};
+            for (int gi = 0; gi < 3; gi++) {
+                CAShapeLayer *st = [CAShapeLayer layer];
+                st.fillColor = nil;
+                st.lineWidth = gw[gi];
+                st.strokeColor = [UIColor colorWithWhite:1.0 alpha:ga[gi]].CGColor;
+                [_glowLayer addSublayer:st];
+            }
+            [self.layer addSublayer:_glowLayer];
+        }
+        if (_glowLayer.superlayer != self.layer) [self.layer addSublayer:_glowLayer];
+        _glowLayer.hidden = NO;
+        _glowLayer.opacity = _specHidden ? 0.0f : 1.0f;
+        _glowLayer.frame = rect;
+        CGRect gb = CGRectMake(0, 0, rect.size.width, rect.size.height);
+        UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:gb cornerRadius:radius];
+        _glowMask.frame = gb;
+        _glowMask.path = outline.CGPath;
+        for (CAShapeLayer *st in _glowLayer.sublayers) { st.frame = gb; st.path = outline.CGPath; }
+    }
     CGFloat dx = ios27 ? 0.0 : cos(-3.0 * M_PI / 4.0) * 0.25;
     _darkLayer.startPoint = CGPointMake(0.5 + dx, 0.0); _darkLayer.endPoint = CGPointMake(0.5 - dx, 1.0);
     _fresnelLayer.startPoint = CGPointMake(0.5 + dx * 0.4, 0.0); _fresnelLayer.endPoint = CGPointMake(0.5 - dx * 0.4, 1.0);
@@ -606,7 +637,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     _suppressed = YES;
     NSUInteger tok = ++_supTok;
     _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
-    _edgeLayer.hidden = YES;
+    _edgeLayer.hidden = YES; _glowLayer.hidden = YES;
     __weak PACCLIQGlassView *ws = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dur * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         PACCLIQGlassView *g = ws;
