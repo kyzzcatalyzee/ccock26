@@ -291,16 +291,16 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             for (int i = 0; i < 2; i++) {
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
                                                                 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
-                arc.lineWidth = s * 0.07; arc.lineCapStyle = kCGLineCapRound;
+                arc.lineWidth = s * 0.10; arc.lineCapStyle = kCGLineCapRound;
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
-            CGPoint wc = CGPointMake(c.x, c.y - s * 0.04);   // wedge sits a little higher so it is centred under the arcs
-            [wedge moveToPoint:CGPointMake(wc.x + s * 0.03 * cos(224.0 * M_PI / 180.0), wc.y + s * 0.03 * sin(224.0 * M_PI / 180.0))];
-            [wedge addArcWithCenter:wc radius:s * 0.062 startAngle:224.0 * M_PI / 180.0 endAngle:316.0 * M_PI / 180.0 clockwise:YES];
-            [wedge addArcWithCenter:wc radius:s * 0.03 startAngle:316.0 * M_PI / 180.0 endAngle:224.0 * M_PI / 180.0 clockwise:NO];   // blunt end, not a sharp tip
+            CGPoint wc = CGPointMake(c.x, c.y - s * 0.055);   // wedge sits a little higher so it is centred under the arcs
+            [wedge moveToPoint:CGPointMake(wc.x + s * 0.012 * cos(220.0 * M_PI / 180.0), wc.y + s * 0.012 * sin(220.0 * M_PI / 180.0))];
+            [wedge addArcWithCenter:wc radius:s * 0.075 startAngle:220.0 * M_PI / 180.0 endAngle:320.0 * M_PI / 180.0 clockwise:YES];
+            [wedge addArcWithCenter:wc radius:s * 0.012 startAngle:320.0 * M_PI / 180.0 endAngle:220.0 * M_PI / 180.0 clockwise:NO];   // blunt end, not a sharp tip
             [wedge closePath];
-            wedge.lineWidth = s * 0.08; wedge.lineJoinStyle = kCGLineJoinRound;
+            wedge.lineWidth = s * 0.06; wedge.lineJoinStyle = kCGLineJoinRound;
             [wedge fill]; [wedge stroke];
         } else {
             CGPoint c = CGPointMake(s * 0.5, s * 0.56);
@@ -1366,9 +1366,11 @@ static BOOL PACBigVPNActive(void) {
     CGFloat dmin = MIN(cfr.size.width, cfr.size.height);
     CGFloat sd = dmin * 0.9;
     CGRect circle = CGRectMake(CGRectGetMidX(cfr) - sd * 0.5, CGRectGetMidY(cfr) - sd * 0.5, sd, sd);
-    CGFloat sk __attribute__((unused)) = 0.95;
+    CGFloat sk = 0.95;
     // closing ends in a bean: a little narrower and taller than the box, leaning toward the side the menu was on
-    CGRect small = cfr;   // 0.8.160: the blob merges into the box itself (no separate bean shape)
+    CGFloat beanDir = ([card.key isEqualToString:@"bt"]) ? 1.0 : -1.0;   // bean sits a little toward the opposite side of the menu: Wi-Fi/AirDrop up, Bluetooth down
+    CGFloat beanW = cfr.size.width * 0.89;
+    CGRect small = CGRectMake(CGRectGetMidX(cfr) - beanW * 0.5, cfr.origin.y + beanDir * 10.0, beanW, cfr.size.height);   // narrower than the box, same height, shifted 10pt
     CGFloat cardRad = card ? card.layer.cornerRadius : sd * 0.5; (void)cardRad;
     PACBigAnimateBlur(content, 0.0, 3.0, 0.1, 0.0, NO);
     PACCLIQSpecularFade(menu, YES, 0.1, 0.0);
@@ -1417,17 +1419,13 @@ static BOOL PACBigVPNActive(void) {
         mk.path = p0;
         menu.layer.mask = mk;
         CAKeyframeAnimation *ka = [CAKeyframeAnimation animationWithKeyPath:@"path"];
-        // 0.8.160: back to the stage by stage close: menu, big oval, blob over the box, lump, a small rise above the box, then the box
-        CGRect rise = CGRectOffset(cfr, 0.0, -7.0);
-        rise = CGRectInset(rise, -2.0, -1.0);
-        CGFloat rr = MAX(1.0, card ? card.layer.cornerRadius : sd * 0.5) + 2.0;
-        CGPathRef pr = PACBigBlobPathAt(rise, uo, rr, rr, rr, rr);
-        ka.values = @[(__bridge id)p4, (__bridge id)p3, (__bridge id)p2, (__bridge id)p1, (__bridge id)pr, (__bridge id)p0];
-        ka.keyTimes = @[@0.0, @0.22, @0.42, @0.6, @0.8, @1.0];
-        ka.duration = 0.38;
+        // menu, big oval, blob lower than the box, lump, then the bean (narrower and a little higher than the box) which the box replaces
+        ka.values = @[(__bridge id)p4, (__bridge id)p3, (__bridge id)p2, (__bridge id)p1, (__bridge id)p0];
+        ka.keyTimes = @[@0.0, @0.26, @0.46, @0.7, @1.0];
+        ka.duration = 0.34;
         ka.calculationMode = kCAAnimationCubic;
         [mk addAnimation:ka forKey:@"pacBlobClose"];
-        CGPathRelease(pr); CGPathRelease(p0); CGPathRelease(p1); CGPathRelease(p2); CGPathRelease(p3); CGPathRelease(p4);
+        CGPathRelease(p0); CGPathRelease(p1); CGPathRelease(p2); CGPathRelease(p3); CGPathRelease(p4);
     }
     {
         CGFloat k = 1.25;
@@ -1436,12 +1434,12 @@ static BOOL PACBigVPNActive(void) {
                                                          CGAffineTransformMakeTranslation(-(k - 1.0) * cs1.width * 0.5, -(k - 1.0) * cs1.height * 0.5));
         [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{ content.transform = grow; } completion:nil];
     }
-    [UIView animateWithDuration:0.05 delay:0.38 options:0 animations:^{ menu.alpha = 0; } completion:^(BOOL f) { [menu removeFromSuperview]; }];
+    [UIView animateWithDuration:0.05 delay:0.34 options:0 animations:^{ menu.alpha = 0; } completion:^(BOOL f) { [menu removeFromSuperview]; }];
     if (card) {
-        // the box rises a little above its place under the incoming lump, shows up under it, then settles back
-        card.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.95, 0.95), CGAffineTransformMakeTranslation(0.0, -7.0));
-        [UIView animateWithDuration:0.08 delay:0.26 options:0 animations:^{ card.alpha = 1.0; } completion:nil];
-        [UIView animateWithDuration:0.34 delay:0.26 usingSpringWithDamping:0.8 initialSpringVelocity:0.0 options:0 animations:^{
+        // the box shows up at the bean's place (a little higher, a little smaller), then settles back to its own position
+        card.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sk, sk), CGAffineTransformMakeTranslation(0.0, beanDir * 8.0));
+        [UIView animateWithDuration:0.08 delay:0.22 options:0 animations:^{ card.alpha = 1.0; } completion:nil];
+        [UIView animateWithDuration:0.3 delay:0.22 options:UIViewAnimationOptionCurveEaseOut animations:^{
             card.transform = CGAffineTransformIdentity;
         } completion:nil];
     }
