@@ -66,14 +66,14 @@ static UIImage *PACCModDrawn(CGFloat pt) {
         CGPoint c = CGPointMake(s * 0.5, s * 0.72);
         CGFloat radii[2] = {0.27, 0.455};
         for (int i = 0; i < 2; i++) {
-            CGFloat half = (i == 0) ? 39.0 : 41.0;   // 0.8.160: curve +2 degrees; the inner line is the shorter one so it fits the wedge
+            CGFloat half = (i == 0) ? 40.0 : 42.0;   // 0.8.160: curve +2 degrees; the inner line is the shorter one so it fits the wedge
             UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
                                                             startAngle:(270.0 - half) * M_PI / 180.0 endAngle:(270.0 + half) * M_PI / 180.0 clockwise:YES];
             arc.lineWidth = s * 0.10; arc.lineCapStyle = kCGLineCapRound;
             [arc stroke];
         }
         UIBezierPath *wedge = [UIBezierPath bezierPath];
-        CGPoint wc = CGPointMake(c.x, c.y - s * 0.03);
+        CGPoint wc = CGPointMake(c.x, c.y - s * 0.01);
         [wedge moveToPoint:CGPointMake(wc.x + s * 0.012 * cos(220.0 * M_PI / 180.0), wc.y + s * 0.012 * sin(220.0 * M_PI / 180.0))];
         [wedge addArcWithCenter:wc radius:s * 0.095 startAngle:220.0 * M_PI / 180.0 endAngle:320.0 * M_PI / 180.0 clockwise:YES];
         [wedge addArcWithCenter:wc radius:s * 0.012 startAngle:320.0 * M_PI / 180.0 endAngle:220.0 * M_PI / 180.0 clockwise:NO];   // blunt end, not a sharp tip
