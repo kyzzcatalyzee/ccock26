@@ -595,15 +595,17 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     _specLayer.frame = sr;
     _specMask.frame = CGRectMake(0, 0, sr.size.width, sr.size.height);
     _specMask.cornerRadius = srad; _specMask.cornerCurve = curve;
-    {   // soft glow just inside the edge: three stacked strokes (wide and faint to narrow and brighter), clipped to the module outline
+    {   // soft white glow just OUTSIDE the edge (like the real one): three stacked strokes, wide and faint to narrow and brighter, outside the outline only
+        const CGFloat pad = 16.0;
         if (!_glowLayer) {
             _glowLayer = [CALayer layer];
             _glowLayer.allowsEdgeAntialiasing = YES;
             _glowMask = [CAShapeLayer layer];
             _glowMask.fillColor = UIColor.blackColor.CGColor;
+            _glowMask.fillRule = kCAFillRuleEvenOdd;
             _glowLayer.mask = _glowMask;
-            CGFloat gw[3] = {12.0, 6.0, 2.5};
-            CGFloat ga[3] = {0.05, 0.07, 0.10};
+            CGFloat gw[3] = {14.0, 8.0, 3.0};
+            CGFloat ga[3] = {0.06, 0.08, 0.10};
             for (int gi = 0; gi < 3; gi++) {
                 CAShapeLayer *st = [CAShapeLayer layer];
                 st.fillColor = nil;
@@ -616,11 +618,14 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
         if (_glowLayer.superlayer != self.layer) [self.layer addSublayer:_glowLayer];
         _glowLayer.hidden = NO;
         _glowLayer.opacity = _specHidden ? 0.0f : 1.0f;
-        _glowLayer.frame = rect;
-        CGRect gb = CGRectMake(0, 0, rect.size.width, rect.size.height);
-        UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:gb cornerRadius:radius];
+        CGRect gbig = CGRectInset(rect, -pad, -pad);
+        _glowLayer.frame = gbig;
+        CGRect gb = CGRectMake(0, 0, gbig.size.width, gbig.size.height);
+        UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(pad, pad, rect.size.width, rect.size.height) cornerRadius:radius];
+        UIBezierPath *hole = [UIBezierPath bezierPathWithRect:gb];
+        [hole appendPath:outline];
         _glowMask.frame = gb;
-        _glowMask.path = outline.CGPath;
+        _glowMask.path = hole.CGPath;
         for (CAShapeLayer *st in _glowLayer.sublayers) { st.frame = gb; st.path = outline.CGPath; }
     }
     CGFloat dx = ios27 ? 0.0 : cos(-3.0 * M_PI / 4.0) * 0.25;
