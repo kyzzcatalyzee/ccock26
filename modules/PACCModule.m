@@ -67,9 +67,10 @@ static UIImage *PACCModDrawn(CGFloat pt) {
             [arc stroke];
         }
         UIBezierPath *wedge = [UIBezierPath bezierPath];
-        CGPoint wc = CGPointMake(c.x, c.y - s * 0.064);
-        [wedge moveToPoint:wc];
+        CGPoint wc = CGPointMake(c.x, c.y - s * 0.04);
+        [wedge moveToPoint:CGPointMake(wc.x + s * 0.03 * cos(224.0 * M_PI / 180.0), wc.y + s * 0.03 * sin(224.0 * M_PI / 180.0))];
         [wedge addArcWithCenter:wc radius:s * 0.062 startAngle:224.0 * M_PI / 180.0 endAngle:316.0 * M_PI / 180.0 clockwise:YES];
+        [wedge addArcWithCenter:wc radius:s * 0.03 startAngle:316.0 * M_PI / 180.0 endAngle:224.0 * M_PI / 180.0 clockwise:NO];   // blunt end, not a sharp tip
         [wedge closePath];
         wedge.lineWidth = s * 0.08; wedge.lineJoinStyle = kCGLineJoinRound;
         [wedge fill]; [wedge stroke];
