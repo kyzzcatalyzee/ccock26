@@ -41,9 +41,9 @@ __attribute__((unused)) static UIImage *PACCModPNG(NSString *name) {
 // 0.8.160: same drawn glyphs as the opened Connectivity card (pill bars / round capped arcs with a small wedge)
 static UIImage *PACCModDrawn(CGFloat pt) {
 #if PACC_KIND == 1
-    pt *= 1.10;   // 0.8.160: Cellular module glyph 10 percent bigger
+    pt *= 1.12;   // 0.8.160: Cellular module glyph 12 percent bigger
 #else
-    pt *= 1.15;   // 0.8.160: Wi-Fi module glyph 15 percent bigger
+    pt *= 1.18;   // 0.8.160: Wi-Fi module glyph 18 percent bigger
 #endif
 #if PACC_KIND == 0
     pt += 5.0;
@@ -64,7 +64,7 @@ static UIImage *PACCModDrawn(CGFloat pt) {
         }
 #else
         CGPoint c = CGPointMake(s * 0.5, s * 0.72);
-        CGFloat radii[2] = {0.27, 0.43};
+        CGFloat radii[2] = {0.27, 0.455};
         for (int i = 0; i < 2; i++) {
             CGFloat half = (i == 0) ? 39.0 : 41.0;   // 0.8.160: curve +2 degrees; the inner line is the shorter one so it fits the wedge
             UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
@@ -73,9 +73,9 @@ static UIImage *PACCModDrawn(CGFloat pt) {
             [arc stroke];
         }
         UIBezierPath *wedge = [UIBezierPath bezierPath];
-        CGPoint wc = CGPointMake(c.x, c.y - s * 0.055);
+        CGPoint wc = CGPointMake(c.x, c.y - s * 0.03);
         [wedge moveToPoint:CGPointMake(wc.x + s * 0.012 * cos(220.0 * M_PI / 180.0), wc.y + s * 0.012 * sin(220.0 * M_PI / 180.0))];
-        [wedge addArcWithCenter:wc radius:s * 0.085 startAngle:220.0 * M_PI / 180.0 endAngle:320.0 * M_PI / 180.0 clockwise:YES];
+        [wedge addArcWithCenter:wc radius:s * 0.095 startAngle:220.0 * M_PI / 180.0 endAngle:320.0 * M_PI / 180.0 clockwise:YES];
         [wedge addArcWithCenter:wc radius:s * 0.012 startAngle:320.0 * M_PI / 180.0 endAngle:220.0 * M_PI / 180.0 clockwise:NO];   // blunt end, not a sharp tip
         [wedge closePath];
         wedge.lineWidth = s * 0.06; wedge.lineJoinStyle = kCGLineJoinRound;
@@ -277,6 +277,9 @@ static UIColor *PACCModOnColor(void) {
         CGFloat d = round(H * 0.6);
         glyphBox = CGRectMake(round(H * 0.2), round((H - d) * 0.5), d, d);
     }
+#if PACC_KIND == 0
+    glyphBox.origin.y += 3.0;   // 0.8.160: Wi-Fi glyph 3pt lower
+#endif
     _glyph.frame = glyphBox;
     _glyph.image = PACCModGlyph(wide ? H * 0.34 : MIN(b.size.width, b.size.height) * 0.4);
     _title.hidden = !wide; _sub.hidden = !wide;
