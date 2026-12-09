@@ -98,6 +98,7 @@ extern NSUInteger gPACPinnedStride;
 CGFloat PACCGridCell(void);
 CGFloat PACCGridGap(void);
 int PACCBigKind(NSString *mid);
+UIImage *PACCBigDrawnGlyph(NSString *kind, CGFloat pt);
 BOOL PACCBigSizeAllowed(NSString *mid, NSUInteger w, NSUInteger h);
 void PACCBigSetToggleMid(UIView *v, NSString *mid);
 UIControl *PACCBigFindRound(UIView *apple, NSString *key);

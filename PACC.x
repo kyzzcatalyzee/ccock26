@@ -365,7 +365,7 @@ NSArray *PACCConnectivityVibrantFilters(UIView *root) {
     return nil;
 }
 
-static void PACCReplaceMiniGlyph(UIView *root, NSString *symbol, NSString *fallback, CGFloat cell) {
+static void PACCReplaceMiniGlyph(UIView *root, NSString *symbol, NSString *fallback, CGFloat cell, UIImage *custom) {
     UIView *button = nil;
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
     while (queue.count) {
@@ -383,7 +383,7 @@ static void PACCReplaceMiniGlyph(UIView *root, NSString *symbol, NSString *fallb
         if ([cn isEqualToString:@"CCUICAPackageView"] || [cn containsString:@"Glyph"] || [sub isKindOfClass:UIImageView.class]) sub.hidden = YES;
     }
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:cell * 0.36 weight:UIImageSymbolWeightSemibold];
-    UIImage *img = [UIImage systemImageNamed:symbol withConfiguration:cfg] ?: [UIImage systemImageNamed:fallback withConfiguration:cfg];
+    UIImage *img = custom ?: [UIImage systemImageNamed:symbol withConfiguration:cfg] ?: [UIImage systemImageNamed:fallback withConfiguration:cfg];
     if (!img) return;
     if (!mine) {
         mine = [[UIImageView alloc] init];
@@ -531,6 +531,10 @@ void PACCConfigureConnectivity(UIViewController *controller) {
         view.hidden = NO;
         view.alpha = 1.0;
     }
+    {   // 0.8.160: the big Wi-Fi circle uses the same drawn arcs as the opened card
+        UIView *wv = PACCConnectivityChild(controller, @"CCUIConnectivityWifiViewController").view;
+        if (wv) PACCReplaceMiniGlyph(wv, @"wifi", @"wifi", cell, PACCBigDrawnGlyph(@"wifi", cell * 0.36 + 5.0));
+    }
     CGFloat naturalMiniCell = floor(cell * 0.444);
     CGFloat naturalMiniGap = cell - naturalMiniCell * 2.0;
     CGFloat requestedMiniGap = MAX(2.0, naturalMiniGap - 3.0);
@@ -604,7 +608,8 @@ void PACCConfigureConnectivity(UIViewController *controller) {
         view.transform = CGAffineTransformMakeScale(miniCell / cell, miniCell / cell);
         PACCScaleMiniGlyphs(view, 1.2);
         if (slot != 1) PACCReplaceMiniGlyph(view, slot == 0 ? @"cellularbars" : @"personalhotspot",
-                             slot == 0 ? @"antenna.radiowaves.left.and.right" : @"personalhotspot", cell);
+                             slot == 0 ? @"antenna.radiowaves.left.and.right" : @"personalhotspot", cell,
+                             slot == 0 ? PACCBigDrawnGlyph(@"cell", cell * 0.36) : nil);   // 0.8.160: same pill bars as the opened card
         [root bringSubviewToFront:view];
         slot++;
     }

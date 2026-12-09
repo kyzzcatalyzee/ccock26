@@ -287,7 +287,7 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
         } else if ([kind isEqualToString:@"wifi"]) {
             // 0.8.160: thinner and smaller, like the iOS 26 reference: two round capped arcs plus a small wedge
             CGPoint c = CGPointMake(s * 0.5, s * 0.72);
-            CGFloat radii[2] = {0.26, 0.42};
+            CGFloat radii[2] = {0.28, 0.40};   // 0.8.160: rows closer together
             for (int i = 0; i < 2; i++) {
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
                                                                 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
@@ -315,6 +315,8 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
     }];
     return [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
+
+UIImage *PACCBigDrawnGlyph(NSString *kind, CGFloat pt) { return PACBigDrawn(kind, pt); }
 
 static UIImage *PACBigIconForKey(NSString *key, CGFloat pt) {
     if ([key isEqualToString:@"ringer"])    return PACBigSymbol(@[@"bell.fill"], pt);
@@ -1363,7 +1365,7 @@ static BOOL PACBigVPNActive(void) {
     CGFloat dmin = MIN(cfr.size.width, cfr.size.height);
     CGFloat sd = dmin * 0.9;
     CGRect circle = CGRectMake(CGRectGetMidX(cfr) - sd * 0.5, CGRectGetMidY(cfr) - sd * 0.5, sd, sd);
-    CGFloat sk = 0.95;
+    CGFloat sk __attribute__((unused)) = 0.95;
     // closing ends in a bean: a little narrower and taller than the box, leaning toward the side the menu was on
     CGRect small = cfr;   // 0.8.160: the blob merges into the box itself (no separate bean shape)
     CGFloat cardRad = card ? card.layer.cornerRadius : sd * 0.5; (void)cardRad;
@@ -1414,8 +1416,9 @@ static BOOL PACBigVPNActive(void) {
         mk.path = p0;
         menu.layer.mask = mk;
         CAKeyframeAnimation *ka = [CAKeyframeAnimation animationWithKeyPath:@"path"];
-        ka.values = @[(__bridge id)p4, (__bridge id)p3, (__bridge id)p2, (__bridge id)p1, (__bridge id)p0];
-        ka.keyTimes = @[@0.0, @0.26, @0.46, @0.7, @1.0];
+        // 0.8.160: one lump only: menu -> big oval -> elongated lump that already contains the box -> box (no separate bean stage)
+        ka.values = @[(__bridge id)p4, (__bridge id)p3, (__bridge id)p1, (__bridge id)p0];
+        ka.keyTimes = @[@0.0, @0.32, @0.7, @1.0];
         ka.duration = 0.34;
         ka.calculationMode = kCAAnimationCubic;
         [mk addAnimation:ka forKey:@"pacBlobClose"];
@@ -1430,12 +1433,9 @@ static BOOL PACBigVPNActive(void) {
     }
     [UIView animateWithDuration:0.05 delay:0.34 options:0 animations:^{ menu.alpha = 0; } completion:^(BOOL f) { [menu removeFromSuperview]; }];
     if (card) {
-        // the box bulges toward the incoming blob, shows up under it while the lump draws in, then settles
-        card.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(sk, sk), CGAffineTransformMakeTranslation(pdx >= 0.0 ? 3.0 : -3.0, pdy >= 0.0 ? 6.0 : -6.0));
-        [UIView animateWithDuration:0.08 delay:0.22 options:0 animations:^{ card.alpha = 1.0; } completion:nil];
-        [UIView animateWithDuration:0.3 delay:0.22 options:UIViewAnimationOptionCurveEaseOut animations:^{
-            card.transform = CGAffineTransformIdentity;
-        } completion:nil];
+        // the box only shows up once the lump has become the box, so the two never look like separate objects
+        card.transform = CGAffineTransformIdentity;
+        [UIView animateWithDuration:0.06 delay:0.27 options:0 animations:^{ card.alpha = 1.0; } completion:nil];
     }
 }
 - (void)refresh {
