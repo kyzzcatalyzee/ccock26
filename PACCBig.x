@@ -286,8 +286,8 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             }
         } else if ([kind isEqualToString:@"wifi"]) {
             // 0.8.160: thinner and smaller, like the iOS 26 reference: two round capped arcs plus a small wedge
-            CGPoint c = CGPointMake(s * 0.5, s * 0.72);
-            CGFloat radii[2] = {0.27, 0.43};   // 0.8.160: rows closer together
+            CGPoint c = CGPointMake(s * 0.5, s * 0.72 + 2.0);   // 0.8.160: the whole Wi-Fi glyph sits 2pt lower
+            CGFloat radii[2] = {0.27, 0.455};   // 0.8.160: rows closer together
             for (int i = 0; i < 2; i++) {
                 CGFloat half = (i == 0) ? 39.0 : 41.0;   // 0.8.160: curve +2 degrees; the inner line is the shorter one so it fits the wedge
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
@@ -296,9 +296,9 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
-            CGPoint wc = CGPointMake(c.x, c.y - s * 0.055);   // wedge sits a little higher so it is centred under the arcs
+            CGPoint wc = CGPointMake(c.x, c.y - s * 0.03);   // wedge sits a little higher so it is centred under the arcs
             [wedge moveToPoint:CGPointMake(wc.x + s * 0.012 * cos(220.0 * M_PI / 180.0), wc.y + s * 0.012 * sin(220.0 * M_PI / 180.0))];
-            [wedge addArcWithCenter:wc radius:s * 0.085 startAngle:220.0 * M_PI / 180.0 endAngle:320.0 * M_PI / 180.0 clockwise:YES];
+            [wedge addArcWithCenter:wc radius:s * 0.095 startAngle:220.0 * M_PI / 180.0 endAngle:320.0 * M_PI / 180.0 clockwise:YES];
             [wedge addArcWithCenter:wc radius:s * 0.012 startAngle:320.0 * M_PI / 180.0 endAngle:220.0 * M_PI / 180.0 clockwise:NO];   // blunt end, not a sharp tip
             [wedge closePath];
             wedge.lineWidth = s * 0.06; wedge.lineJoinStyle = kCGLineJoinRound;
