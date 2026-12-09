@@ -377,10 +377,15 @@ static void PACCReplaceMiniGlyph(UIView *root, NSString *symbol, NSString *fallb
     BOOL on = NO;
     @try { on = [[button valueForKey:@"selected"] boolValue]; } @catch (__unused NSException *e) {}
     UIImageView *mine = (UIImageView *)[button viewWithTag:190100];
-    for (UIView *sub in button.subviews) {
-        if (sub == mine) continue;
-        NSString *cn = NSStringFromClass(sub.class);
-        if ([cn isEqualToString:@"CCUICAPackageView"] || [cn containsString:@"Glyph"] || [sub isKindOfClass:UIImageView.class]) sub.hidden = YES;
+    {   // 0.8.160: hide the stock glyph at any depth (the Wi-Fi circle keeps it inside a vibrancy container), never my own view
+        NSMutableArray<UIView *> *hq = [NSMutableArray arrayWithArray:button.subviews];
+        while (hq.count) {
+            UIView *sub = hq.firstObject; [hq removeObjectAtIndex:0];
+            if (sub == mine) continue;
+            NSString *cn = NSStringFromClass(sub.class);
+            if ([cn isEqualToString:@"CCUICAPackageView"] || [cn containsString:@"CAPackage"] || [cn containsString:@"Glyph"] || [sub isKindOfClass:UIImageView.class]) { sub.hidden = YES; sub.alpha = 0.0; continue; }
+            [hq addObjectsFromArray:sub.subviews];
+        }
     }
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:cell * 0.36 weight:UIImageSymbolWeightSemibold];
     UIImage *img = custom ?: [UIImage systemImageNamed:symbol withConfiguration:cfg] ?: [UIImage systemImageNamed:fallback withConfiguration:cfg];

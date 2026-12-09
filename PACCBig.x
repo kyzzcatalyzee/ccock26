@@ -287,7 +287,7 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
         } else if ([kind isEqualToString:@"wifi"]) {
             // 0.8.160: thinner and smaller, like the iOS 26 reference: two round capped arcs plus a small wedge
             CGPoint c = CGPointMake(s * 0.5, s * 0.72);
-            CGFloat radii[2] = {0.28, 0.40};   // 0.8.160: rows closer together
+            CGFloat radii[2] = {0.275, 0.42};   // 0.8.160: rows closer together
             for (int i = 0; i < 2; i++) {
                 UIBezierPath *arc = [UIBezierPath bezierPathWithArcCenter:c radius:s * radii[i]
                                                                 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
@@ -295,7 +295,7 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
-            CGPoint wc = CGPointMake(c.x, c.y - s * 0.04);   // wedge sits a little higher so it is centred under the arcs
+            CGPoint wc = CGPointMake(c.x, c.y - s * 0.064);   // wedge sits a little higher so it is centred under the arcs
             [wedge moveToPoint:wc];
             [wedge addArcWithCenter:wc radius:s * 0.062 startAngle:224.0 * M_PI / 180.0 endAngle:316.0 * M_PI / 180.0 clockwise:YES];
             [wedge closePath];
