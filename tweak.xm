@@ -1943,7 +1943,7 @@ static void PACCReleaseStretch(UIView *slider) {
     CASpringAnimation *a = [CASpringAnimation animationWithKeyPath:@"transform"];
     a.fromValue = [NSValue valueWithCATransform3D:cur];
     a.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
-    a.mass = 1.0; a.stiffness = 170.0; a.damping = 15.0;
+    a.mass = 1.2; a.stiffness = 150.0; a.damping = 17.0;
     a.duration = a.settlingDuration;
     [v.layer addAnimation:a forKey:@"PACCSliderRelease"];
 }
@@ -1953,7 +1953,7 @@ static void PACCApplyStretch(UIView *slider, CGFloat over, int dir) {
     CGFloat H = v.bounds.size.height;
     if (H < 1) return;
     if (!gSliderBounceEnabled || over <= 0) { PACCReleaseStretch(slider); return; }
-    CGFloat stretch = MIN((1.0 - 1.0 / (over * 0.6 / H + 1.0)) * H, H * 0.14);
+    CGFloat stretch = MIN((1.0 - 1.0 / (over * 0.30 / H + 1.0)) * H, H * 0.07);   // heavier (needs a longer pull) and shorter (max 7 percent)
     CGFloat r = stretch / H;
     objc_setAssociatedObject(v, kPACCStretchOn, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [v.layer removeAnimationForKey:@"PACCSliderRelease"];

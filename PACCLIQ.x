@@ -512,26 +512,13 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
                 [sq addObjectsFromArray:sv.subviews];
             }
         }
-        CALayer *parent = self.layer;
-        if (onTop) {
-            if (!_edgeOverlay) {
-                _edgeOverlay = [UIView new];
-                _edgeOverlay.userInteractionEnabled = NO;
-                _edgeOverlay.backgroundColor = UIColor.clearColor;
-            }
-            if (_edgeOverlay.superview != hostV) [hostV addSubview:_edgeOverlay];
-            _edgeOverlay.frame = self.frame;
-            if (hostV.subviews.lastObject != _edgeOverlay) [hostV bringSubviewToFront:_edgeOverlay];
-            parent = _edgeOverlay.layer;
-            // the white fill must not go past the module outline: clip the host (same size as the glass) with the module radius
-            if (fabs(hostV.bounds.size.width - rect.size.width) < 6.0 && fabs(hostV.bounds.size.height - rect.size.height) < 6.0) {
-                hostV.layer.masksToBounds = YES;
-                hostV.layer.cornerRadius = radius;
-                hostV.layer.cornerCurve = curve;
-            }
-        } else if (_edgeOverlay) {
-            [_edgeOverlay removeFromSuperview];
-            _edgeOverlay = nil;
+        CALayer *parent = self.layer;   // the dark line / specular stay on the glass (below the slider content): nothing inside the slider is drawn over
+        if (_edgeOverlay) { [_edgeOverlay removeFromSuperview]; _edgeOverlay = nil; }
+        if (onTop && fabs(hostV.bounds.size.width - rect.size.width) < 6.0 && fabs(hostV.bounds.size.height - rect.size.height) < 6.0) {
+            // only the OUTSIDE: whatever the white fill pokes out past the module outline is cut off
+            hostV.layer.masksToBounds = YES;
+            hostV.layer.cornerRadius = radius;
+            hostV.layer.cornerCurve = curve;
         }
         if (_fresnelLayer.superlayer != parent) [parent insertSublayer:_fresnelLayer atIndex:0];
         if (_darkLayer.superlayer != parent) [parent addSublayer:_darkLayer];

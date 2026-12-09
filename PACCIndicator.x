@@ -438,30 +438,9 @@ static void PACCAddModuleOneWay(UIView *cv, CGFloat amount, BOOL opening) {
     }
 }
 
-void PACCCloseSquash(UIViewController *overlay) {
-    if (!overlay) return;
-    UIView *cv = ModuleCollection(overlay).view;
-    if (!cv || cv.subviews.count == 0) return;
-    PACCSizeLog(@"close squash playing");
-    PACCClearModuleBounce(cv);
-    PACCAddModuleOneWay(cv, 0.16, NO);
-}
-
-void PACCOpenSquash(UIViewController *overlay) {
-    if (!overlay) return;
-    static CFTimeInterval sLast = 0;
-    CFTimeInterval now = CACurrentMediaTime();
-    if (now - sLast < 0.6) return;   // the pstate hook and viewWillAppear both ask: play once
-    sLast = now;
-    PACCSizeLog(@"open squash requested");
-    UIViewController *mc = ModuleCollection(overlay);
-    UIView *cv = mc.view;
-    if (!cv || cv.subviews.count == 0) return;
-    [cv layoutIfNeeded];
-    PACCClearModuleBounce(cv);
-    PACCSizeLog([NSString stringWithFormat:@"open squash playing on %lu views", (unsigned long)PACCSwipeModuleViews(cv).count]);
-    PACCAddModuleOneWay(cv, 0.16, YES);
-}
+// the squash on open / close of the Control Center was removed on request: both are intentionally empty
+void PACCCloseSquash(UIViewController *overlay) { (void)overlay; }
+void PACCOpenSquash(UIViewController *overlay) { (void)overlay; }
 
 __attribute__((unused)) static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
     // arrives, goes ~5pt past the resting position in the direction it was travelling, then settles back

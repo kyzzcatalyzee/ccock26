@@ -297,7 +297,7 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
             UIBezierPath *wedge = [UIBezierPath bezierPath];
             CGPoint wc = CGPointMake(c.x, c.y - s * 0.04);   // wedge sits a little higher so it is centred under the arcs
             [wedge moveToPoint:wc];
-            [wedge addArcWithCenter:wc radius:s * 0.05 startAngle:230.0 * M_PI / 180.0 endAngle:310.0 * M_PI / 180.0 clockwise:YES];
+            [wedge addArcWithCenter:wc radius:s * 0.062 startAngle:224.0 * M_PI / 180.0 endAngle:316.0 * M_PI / 180.0 clockwise:YES];
             [wedge closePath];
             wedge.lineWidth = s * 0.08; wedge.lineJoinStyle = kCGLineJoinRound;
             [wedge fill]; [wedge stroke];
