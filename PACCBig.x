@@ -295,9 +295,10 @@ static UIImage *PACBigDrawn(NSString *kind, CGFloat pt) {
                 [arc stroke];
             }
             UIBezierPath *wedge = [UIBezierPath bezierPath];
-            CGPoint wc = CGPointMake(c.x, c.y - s * 0.064);   // wedge sits a little higher so it is centred under the arcs
-            [wedge moveToPoint:wc];
+            CGPoint wc = CGPointMake(c.x, c.y - s * 0.04);   // wedge sits a little higher so it is centred under the arcs
+            [wedge moveToPoint:CGPointMake(wc.x + s * 0.03 * cos(224.0 * M_PI / 180.0), wc.y + s * 0.03 * sin(224.0 * M_PI / 180.0))];
             [wedge addArcWithCenter:wc radius:s * 0.062 startAngle:224.0 * M_PI / 180.0 endAngle:316.0 * M_PI / 180.0 clockwise:YES];
+            [wedge addArcWithCenter:wc radius:s * 0.03 startAngle:316.0 * M_PI / 180.0 endAngle:224.0 * M_PI / 180.0 clockwise:NO];   // blunt end, not a sharp tip
             [wedge closePath];
             wedge.lineWidth = s * 0.08; wedge.lineJoinStyle = kCGLineJoinRound;
             [wedge fill]; [wedge stroke];
@@ -1416,13 +1417,17 @@ static BOOL PACBigVPNActive(void) {
         mk.path = p0;
         menu.layer.mask = mk;
         CAKeyframeAnimation *ka = [CAKeyframeAnimation animationWithKeyPath:@"path"];
-        // 0.8.160: one lump only: menu -> big oval -> elongated lump that already contains the box -> box (no separate bean stage)
-        ka.values = @[(__bridge id)p4, (__bridge id)p3, (__bridge id)p1, (__bridge id)p0];
-        ka.keyTimes = @[@0.0, @0.32, @0.7, @1.0];
-        ka.duration = 0.34;
+        // 0.8.160: back to the stage by stage close: menu, big oval, blob over the box, lump, a small rise above the box, then the box
+        CGRect rise = CGRectOffset(cfr, 0.0, -7.0);
+        rise = CGRectInset(rise, -2.0, -1.0);
+        CGFloat rr = MAX(1.0, card ? card.layer.cornerRadius : sd * 0.5) + 2.0;
+        CGPathRef pr = PACBigBlobPathAt(rise, uo, rr, rr, rr, rr);
+        ka.values = @[(__bridge id)p4, (__bridge id)p3, (__bridge id)p2, (__bridge id)p1, (__bridge id)pr, (__bridge id)p0];
+        ka.keyTimes = @[@0.0, @0.22, @0.42, @0.6, @0.8, @1.0];
+        ka.duration = 0.38;
         ka.calculationMode = kCAAnimationCubic;
         [mk addAnimation:ka forKey:@"pacBlobClose"];
-        CGPathRelease(p0); CGPathRelease(p1); CGPathRelease(p2); CGPathRelease(p3); CGPathRelease(p4);
+        CGPathRelease(pr); CGPathRelease(p0); CGPathRelease(p1); CGPathRelease(p2); CGPathRelease(p3); CGPathRelease(p4);
     }
     {
         CGFloat k = 1.25;
@@ -1431,11 +1436,14 @@ static BOOL PACBigVPNActive(void) {
                                                          CGAffineTransformMakeTranslation(-(k - 1.0) * cs1.width * 0.5, -(k - 1.0) * cs1.height * 0.5));
         [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{ content.transform = grow; } completion:nil];
     }
-    [UIView animateWithDuration:0.05 delay:0.34 options:0 animations:^{ menu.alpha = 0; } completion:^(BOOL f) { [menu removeFromSuperview]; }];
+    [UIView animateWithDuration:0.05 delay:0.38 options:0 animations:^{ menu.alpha = 0; } completion:^(BOOL f) { [menu removeFromSuperview]; }];
     if (card) {
-        // the box only shows up once the lump has become the box, so the two never look like separate objects
-        card.transform = CGAffineTransformIdentity;
-        [UIView animateWithDuration:0.06 delay:0.27 options:0 animations:^{ card.alpha = 1.0; } completion:nil];
+        // the box rises a little above its place under the incoming lump, shows up under it, then settles back
+        card.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.95, 0.95), CGAffineTransformMakeTranslation(0.0, -7.0));
+        [UIView animateWithDuration:0.08 delay:0.26 options:0 animations:^{ card.alpha = 1.0; } completion:nil];
+        [UIView animateWithDuration:0.34 delay:0.26 usingSpringWithDamping:0.8 initialSpringVelocity:0.0 options:0 animations:^{
+            card.transform = CGAffineTransformIdentity;
+        } completion:nil];
     }
 }
 - (void)refresh {
