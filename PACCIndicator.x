@@ -435,12 +435,14 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
 }
 - (CGFloat)signalFor:(UIView *)cv {
     CALayer *pres = (CALayer *)cv.layer.presentationLayer ?: cv.layer;
-    CGPoint o = cv.window ? [pres convertPoint:CGPointZero toLayer:cv.window.layer] : CGPointZero;
+    // presentation layer -> presentation window layer (a presentation layer and a model layer share no ancestor, so the old conversion never saw the CC close / pull animation)
+    CALayer *winL = cv.window ? ((CALayer *)cv.window.layer.presentationLayer ?: cv.window.layer) : nil;
+    CGPoint o = winL ? [pres convertPoint:CGPointZero toLayer:winL] : CGPointZero;
     // home-button / gesture-tweak pulls often fade or scale the sheet instead of moving it: follow opacity and scale along the view chain too
     CGFloat al = 1.0, sc = 1.0;
     int lvl = 0;
     for (UIView *v = cv; v && lvl < 5; v = v.superview, lvl++) {
-        CALayer *l = (lvl == 0) ? pres : v.layer;   // cheap: only the grid itself needs its presentation layer
+        CALayer *l = (CALayer *)v.layer.presentationLayer ?: v.layer;   // fades / scales of the CC sheet only show on presentation layers
         al *= l.opacity;
         sc *= l.transform.m11;
     }
