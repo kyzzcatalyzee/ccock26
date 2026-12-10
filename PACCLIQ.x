@@ -275,7 +275,6 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     if (_darkLayer) [a addObject:_darkLayer];
     if (_fresnelLayer) [a addObject:_fresnelLayer];
     if (_edgeLayer) [a addObject:_edgeLayer];
-    if (_glowLayer) [a addObject:_glowLayer];
     return a;
 }
 
@@ -472,7 +471,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
 
     CGFloat maxAlpha = MAX(0.0, MIN(1.0, PACCLIQNumPref(@"ControlCenter.SpecularOpacity", 0.85)));
     CGFloat fres = MAX(0.0, MIN(1.0, PACCLIQNumPref(@"Renderer.FresnelGlareStrength", 0.5)));
-    CGFloat glare = MIN(1.0, fres * 0.50 * maxAlpha * (PACCLIQSpecularIOS27() ? 0.30 : 1.0));   // 0.8.160: iOS 27 mode: much fainter, 0.21 fogged whole modules white
+    CGFloat glare = MIN(1.0, fres * 0.50 * maxAlpha * (PACCLIQSpecularIOS27() ? 0.45 : 1.0));   // 0.8.160: iOS 27 mode: much fainter, 0.21 fogged whole modules white
     id clear = (id)UIColor.clearColor.CGColor;
     const CGFloat edgeW = 1.0, specW = 0.85, inset = 1.0;
 
@@ -551,6 +550,8 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
             (id)[UIColor colorWithWhite:0 alpha:0.48].CGColor,
             (id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,
             (id)[UIColor colorWithWhite:0 alpha:0.38].CGColor];
+        // 0.8.160: iOS 27 glow: only a thin band (~12%) just inside the top/bottom edge, so the module body stays glass, not white
+        _fresnelLayer.locations = ios27 ? @[@0.0, @0.02, @0.045, @0.08, @0.12, @0.88, @0.92, @0.955, @0.98, @1.0] : @[@0.0, @0.05, @0.13, @0.25, @0.40, @0.60, @0.75, @0.87, @0.95, @1.0];
         if (ios27) {
             // 0.8.160: the ends stay clearly visible (was 0.12), so the line follows the corner curve instead of stopping where the curve starts
             static const CGFloat stops[12] = {0.42, 0.50, 0.60, 0.72, 0.85, 0.95, 0.95, 0.85, 0.72, 0.60, 0.50, 0.42};
@@ -614,7 +615,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
         }
         if (_glowLayer.superlayer != self.layer) [self.layer addSublayer:_glowLayer];
         _glowLayer.hidden = NO;
-        _glowLayer.opacity = 0.0f;   // 0.8.160: replaced by the fresnel glare (same as liquidass-27 LGSpecularHighlightView)
+        _glowLayer.hidden = YES; _glowLayer.opacity = 0.0f;   // 0.8.160: replaced by the fresnel glare (same as liquidass-27 LGSpecularHighlightView)
         _glowLayer.frame = rect;
         CGRect gb = CGRectMake(0, 0, rect.size.width, rect.size.height);
         UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:gb cornerRadius:radius];
