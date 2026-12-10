@@ -437,7 +437,8 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
     CALayer *pres = (CALayer *)cv.layer.presentationLayer ?: cv.layer;
     // presentation layer -> presentation window layer (a presentation layer and a model layer share no ancestor, so the old conversion never saw the CC close / pull animation)
     CALayer *winL = cv.window ? ((CALayer *)cv.window.layer.presentationLayer ?: cv.window.layer) : nil;
-    CGPoint o = winL ? [pres convertPoint:CGPointZero toLayer:winL] : CGPointZero;
+    CGPoint o = [pres convertPoint:CGPointZero toLayer:nil];   // root of the same (presentation) tree, no model/presentation mixing
+    (void)winL;
     // home-button / gesture-tweak pulls often fade or scale the sheet instead of moving it: follow opacity and scale along the view chain too
     CGFloat al = 1.0, sc = 1.0;
     int lvl = 0;
@@ -532,7 +533,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
         if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
     }
     CGFloat goal = _target;
-    if (_dbg < 6) { _dbg++; PACCSizeLog([NSString stringWithFormat:@"squeeze tick sig %.1f step60 %.1f target %.2f p %.2f", sig, step60, _target, _p]); }
+    if (_dbg < 3 || (_dbg < 14 && step60 > 1.0)) { _dbg++; PACCSizeLog([NSString stringWithFormat:@"squeeze tick sig %.1f step60 %.1f target %.2f p %.2f", sig, step60, _target, _p]); }
     if (_force > 0.0 && now < _forceUntil) goal = MAX(goal, _force);
     if (!_logged && goal > 0.05) { _logged = YES; PACCSizeLog([NSString stringWithFormat:@"squeeze active p %.2f goal %.2f sig %.1f", _p, goal, sig]); }
     CGFloat tau = (goal > _p) ? kAttackTau : kReturnTau;
