@@ -395,7 +395,6 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     CGFloat _force;
     NSInteger _noWin;
     BOOL _logged;
-    NSInteger _dbg;
 }
 + (instancetype)shared;
 - (void)kick:(UIView *)cv;
@@ -416,8 +415,6 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     _haveSig = NO; _moving = NO; _lastT = 0.0;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-    _logged = NO; _dbg = 0;
-    PACCSizeLog([NSString stringWithFormat:@"squeeze start window %d subviews %lu", cv.window ? 1 : 0, (unsigned long)cv.subviews.count]);
 }
 // open / close of Control Center on every device (also home-button iPhones, where the grid may not move on screen): the squeeze is timed instead of
 // following movement. open: starts fully squeezed and eases back; close: squeezes while the sheet goes away.
@@ -428,20 +425,12 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     _logged = NO;
 }
 - (void)stop {
-    PACCSizeLog(@"squeeze stop");
     [_link invalidate]; _link = nil; _p = 0.0; _target = 0.0; _haveSig = NO; _moving = NO;
 }
 - (CGFloat)signalFor:(UIView *)cv {
     CALayer *pres = (CALayer *)cv.layer.presentationLayer ?: cv.layer;
     CGPoint o = cv.window ? [pres convertPoint:CGPointZero toLayer:cv.window.layer] : CGPointZero;
-    // home-button / gesture-tweak pulls often fade or scale the sheet instead of moving it: follow opacity and scale along the view chain too
-    CGFloat al = 1.0, sc = 1.0;
-    for (UIView *v = cv; v; v = v.superview) {
-        CALayer *l = (CALayer *)v.layer.presentationLayer ?: v.layer;
-        al *= l.opacity;
-        sc *= l.transform.m11;
-    }
-    return o.y + pres.sublayerTransform.m42 + (al + sc) * 300.0;
+    return o.y + pres.sublayerTransform.m42;
 }
 - (void)applyTo:(UIView *)cv {
     [CATransaction begin];
@@ -482,19 +471,17 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
         if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
     }
     CGFloat goal = _target;
-    if (_dbg < 6) { _dbg++; PACCSizeLog([NSString stringWithFormat:@"squeeze tick sig %.1f step60 %.1f target %.2f p %.2f", sig, step60, _target, _p]); }
     if (_force > 0.0 && now < _forceUntil) goal = MAX(goal, _force);
     if (!_logged && goal > 0.05) { _logged = YES; PACCSizeLog([NSString stringWithFormat:@"squeeze active p %.2f goal %.2f sig %.1f", _p, goal, sig]); }
     CGFloat tau = (goal > _p) ? kAttackTau : kReturnTau;
     _p += (goal - _p) * (1.0 - exp(-dt / tau));
     [self applyTo:cv];
-    // wait the idle frames, or the link dies on its first tick (every pan event restarted it)
-    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn) { _p = 0.0; [self applyTo:cv]; [self stop]; }
+    if (_p < 0.002 && goal == 0.0 && !_moving) { _p = 0.0; [self applyTo:cv]; [self stop]; }
 }
 @end
 
 static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; }
-__attribute__((unused)) static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
+static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
 
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
@@ -563,8 +550,8 @@ __attribute__((unused)) static void PACCAddModuleOneWay(UIView *cv, CGFloat amou
 }
 
 // open / close of the Control Center: start the gesture-driven squeeze (it only squeezes if the grid actually moves)
-void PACCCloseSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKick(ModuleCollection(overlay).view); }
-void PACCOpenSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKick(ModuleCollection(overlay).view); }
+void PACCCloseSquash(UIViewController *overlay) { if (overlay) PACCSqueezePulse(ModuleCollection(overlay).view, NO); }
+void PACCOpenSquash(UIViewController *overlay) { if (overlay) PACCSqueezePulse(ModuleCollection(overlay).view, YES); }
 
 __attribute__((unused)) static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
     // arrives, goes ~5pt past the resting position in the direction it was travelling, then settles back
