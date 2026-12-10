@@ -488,7 +488,8 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     CGFloat tau = (goal > _p) ? kAttackTau : kReturnTau;
     _p += (goal - _p) * (1.0 - exp(-dt / tau));
     [self applyTo:cv];
-    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn) {   // wait the idle frames, or the link dies on its first tick (every pan event restarted it) _p = 0.0; [self applyTo:cv]; [self stop]; }
+    // wait the idle frames, or the link dies on its first tick (every pan event restarted it)
+    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn) { _p = 0.0; [self applyTo:cv]; [self stop]; }
 }
 @end
 
