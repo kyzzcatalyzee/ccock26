@@ -472,7 +472,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
 
     CGFloat maxAlpha = MAX(0.0, MIN(1.0, PACCLIQNumPref(@"ControlCenter.SpecularOpacity", 0.85)));
     CGFloat fres = MAX(0.0, MIN(1.0, PACCLIQNumPref(@"Renderer.FresnelGlareStrength", 0.5)));
-    CGFloat glare = MIN(1.0, fres * 0.50 * maxAlpha);
+    CGFloat glare = MIN(1.0, fres * 0.50 * maxAlpha * (PACCLIQSpecularIOS27() ? 0.30 : 1.0));   // 0.8.160: iOS 27 mode: much fainter, 0.21 fogged whole modules white
     id clear = (id)UIColor.clearColor.CGColor;
     const CGFloat edgeW = 1.0, specW = 0.85, inset = 1.0;
 

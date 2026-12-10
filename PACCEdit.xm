@@ -1914,6 +1914,20 @@ static void PACApplyRadiusToModule(UIViewController *m) {
 
     if (PACCLIQIsActive()) {
         if (objc_getAssociatedObject(m.view, kPACLastRadiusKey)) PACRestoreModuleRadius(m);
+        // 0.8.160: 2x2 gets 28 right away (the sweep only reached it ~0.5 s later, so the first frames kept the system radius and then snapped)
+        if (!PACModuleIsExpanded(m)) {
+            NSUInteger lw = 1, lh = 1;
+            PACEffectiveSize(mid, &lw, &lh);
+            if (lw == 2 && lh == 2) {
+                PACRunMaybeWithoutAnimation(^{
+                    UIView *anc = PACCModuleAncestor(m.view);
+                    for (UIView *v in @[m.view, anc ?: (UIView *)NSNull.null, PACModuleButtonView(m.view) ?: (UIView *)NSNull.null]) {
+                        if (![v isKindOfClass:UIView.class]) continue;
+                        PACSetRadius(v.layer, 28.0, NO);
+                    }
+                });
+            }
+        }
         return;
     }
 
