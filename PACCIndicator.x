@@ -298,7 +298,7 @@ static void PACCInnerKeyX(UIView *v, NSArray *values, NSArray *times, NSArray *f
     }
 }
 
-static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
+__attribute__((unused)) static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
     PACCClampStretch(cv, &sx, &sy);
     CATransform3D t = (fabs(sx - 1.0) < 0.0005 && fabs(sy - 1.0) < 0.0005) ? CATransform3DIdentity : CATransform3DMakeScale(sx, sy, 1.0);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
@@ -308,7 +308,7 @@ static void PACCSetModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
 // Live stretch while dragging is driven by a few short animations instead of a model transform on every touch event: glass (filter)
 // cards did not follow a model transform (text stretched, the box did not) and ~30 layers per touch event made the drag lag.
 static CGFloat sSwipeAppliedStretch = 0.0;
-static void PACCAnimateModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
+__attribute__((unused)) static void PACCAnimateModuleStretch(UIView *cv, CGFloat sx, CGFloat sy) {
     PACCClampStretch(cv, &sx, &sy);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
     for (UIView *v in PACCSwipeModuleViews(cv)) {
@@ -343,7 +343,7 @@ static void PACCClearModuleBounce(UIView *cv) {
     }
 }
 
-static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
+__attribute__((unused)) static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
     PACCClampStretch(cv, &fromX, &fromY);
     // 0.8.160: no bounce. The stretch is held while the page slides in and only goes back to normal slowly once the next page has arrived.
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, fromY);
@@ -373,8 +373,101 @@ static void PACCAddModuleBounce(UIView *cv, CGFloat fromX, CGFloat fromY) {
     }
 }
 
+
+// 0.8.160: gesture-driven squeeze (values from the reference tweak). Used for BOTH opening / closing Control Center and swiping between pages.
+// A CADisplayLink watches how far the module grid moves on screen; the distance moved gives the squeeze amount p (0..1), smoothed with an
+// exponential filter (fast attack, slower return). Every module gets scale(1 - 0.05p, 1 + 0.10p) plus a vertical shift that keeps it anchored.
+static const CGFloat kStretchRange = 220.0;              // finger distance (pt) for the full squeeze
+static const CGFloat kStretchUp = 0.10;                  // up to 10% taller
+static const CGFloat kStretchIn = 0.05;                  // up to 5% narrower
+static const CGFloat kDragJitter = 4.0;                  // pt per frame that counts as real movement
+static const NSInteger kIdleFramesToReturn = 12;         // still frames before the tiles start returning
+static const CGFloat kAttackTau = 0.10 / 1.1;
+static const CGFloat kReturnTau = 0.32 / 1.1;
+
+@interface PACCSqueezeDriver : NSObject {
+    CADisplayLink *_link;
+    __weak UIView *_cv;
+    CGFloat _p, _target, _lastSig, _anchor;
+    BOOL _haveSig, _moving;
+    NSInteger _idle;
+    CFTimeInterval _lastT;
+}
++ (instancetype)shared;
+- (void)kick:(UIView *)cv;
+@end
+
+@implementation PACCSqueezeDriver
++ (instancetype)shared {
+    static PACCSqueezeDriver *d; static dispatch_once_t once;
+    dispatch_once(&once, ^{ d = [PACCSqueezeDriver new]; });
+    return d;
+}
+- (void)kick:(UIView *)cv {
+    if (!cv) return;
+    _cv = cv;
+    _idle = 0;
+    if (_link) return;
+    _haveSig = NO; _moving = NO; _lastT = 0.0;
+    _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
+    [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+- (void)stop {
+    [_link invalidate]; _link = nil; _p = 0.0; _target = 0.0; _haveSig = NO; _moving = NO;
+}
+- (CGFloat)signalFor:(UIView *)cv {
+    CALayer *pres = (CALayer *)cv.layer.presentationLayer ?: cv.layer;
+    CGPoint o = cv.window ? [pres convertPoint:CGPointZero toLayer:cv.window.layer] : CGPointZero;
+    return o.y + pres.sublayerTransform.m42;
+}
+- (void)applyTo:(UIView *)cv {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    CGFloat sy = 1.0 + kStretchUp * _p, sx = 1.0 - kStretchIn * _p;
+    BOOL off = (_p < 0.0005);
+    for (UIView *v in PACCSwipeModuleViews(cv)) {
+        CGFloat h = CGRectGetHeight(v.bounds), vx = sx;
+        if (PACCIsConn(v)) { PACCInnerSet(v, off ? 1.0 : sx); vx = 1.0; }   // the glass cards ignore a model scale on the box itself
+        v.layer.transform = off ? CATransform3DIdentity
+            : CATransform3DConcat(CATransform3DMakeScale(vx, sy, 1.0), CATransform3DMakeTranslation(0, -(sy - 1.0) * h * 0.5, 0));
+    }
+    [CATransaction commit];
+}
+- (void)tick:(CADisplayLink *)link {
+    UIView *cv = _cv;
+    if (!cv || !cv.window || !gEnabled || gEditModeActive) {
+        if (cv) { _p = 0.0; [self applyTo:cv]; }
+        [self stop];
+        return;
+    }
+    CFTimeInterval now = CACurrentMediaTime();
+    CGFloat dt = _lastT > 0.0 ? MIN(0.05, MAX(0.001, now - _lastT)) : (1.0 / 60.0);
+    _lastT = now;
+    CGFloat sig = [self signalFor:cv];
+    if (!_haveSig) { _lastSig = sig; _anchor = sig; _haveSig = YES; }
+    CGFloat prev = _lastSig;
+    _lastSig = sig;
+    CGFloat step60 = fabs(sig - prev) / (dt * 60.0);   // movement per 60 Hz frame
+    if (step60 > kDragJitter) {
+        if (!_moving) { _moving = YES; _anchor = prev; }
+        _idle = 0;
+        _target = MIN(1.0, fabs(sig - _anchor) / kStretchRange);
+    } else {
+        _idle++;
+        if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
+    }
+    CGFloat tau = (_target > _p) ? kAttackTau : kReturnTau;
+    _p += (_target - _p) * (1.0 - exp(-dt / tau));
+    [self applyTo:cv];
+    if (_p < 0.002 && _target == 0.0 && !_moving) { _p = 0.0; [self applyTo:cv]; [self stop]; }
+}
+@end
+
+static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; }
+
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
+    PACCSqueezeKick(cv); (void)amount; return;   // 0.8.160: replaced by the gesture-driven squeeze
     CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4;   // same ratio as the swipe stretch
     PACCClampStretch(cv, &sx, &sy);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
@@ -408,7 +501,7 @@ static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
 
 // 0.8.160: Control Center open / close: ONLY the squash (stretch) on every module, no extra slide / hold / bounce.
 // open: starts stretched and eases to normal while the stock animation runs. close: eases from normal to stretched.
-static void PACCAddModuleOneWay(UIView *cv, CGFloat amount, BOOL opening) {
+__attribute__((unused)) static void PACCAddModuleOneWay(UIView *cv, CGFloat amount, BOOL opening) {
     CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4;
     PACCClampStretch(cv, &sx, &sy);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
@@ -438,9 +531,9 @@ static void PACCAddModuleOneWay(UIView *cv, CGFloat amount, BOOL opening) {
     }
 }
 
-// the squash on open / close of the Control Center was removed on request: both are intentionally empty
-void PACCCloseSquash(UIViewController *overlay) { (void)overlay; }
-void PACCOpenSquash(UIViewController *overlay) { (void)overlay; }
+// open / close of the Control Center: start the gesture-driven squeeze (it only squeezes if the grid actually moves)
+void PACCCloseSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKick(ModuleCollection(overlay).view); }
+void PACCOpenSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKick(ModuleCollection(overlay).view); }
 
 __attribute__((unused)) static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
     // arrives, goes ~5pt past the resting position in the direction it was travelling, then settles back
@@ -736,10 +829,8 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         cv.layer.sublayerTransform = sub;
         cv.layer.transform = CATransform3DIdentity;
         [CATransaction commit];
-        if (fabs(stretch - sSwipeAppliedStretch) > 0.02) {
-            sSwipeAppliedStretch = stretch;
-            PACCAnimateModuleStretch(cv, 1.0 - stretch * 0.4, 1.0 + stretch);
-        }
+        (void)stretch;
+        PACCSqueezeKick(cv);   // 0.8.160: new gesture-driven squeeze
         return;
     }
 
@@ -773,14 +864,14 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     [CATransaction setDisableActions:YES];
     cv.layer.sublayerTransform = toSub;
     cv.layer.transform = CATransform3DIdentity;
-    PACCSetModuleStretch(cv, 1.0, 1.0);
     [CATransaction commit];
 
     PACCAddSmoothSlide(cv.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(cv, @"swipe", fromSub, toSub);
 
     (void)endStretch;
-    if (fabs(jellyY - 1.0) > 0.002) PACCAddModuleBounce(cv, jellyX, jellyY);
+    (void)jellyX; (void)jellyY;   // 0.8.160: the squeeze driver returns the tiles itself
+    PACCSqueezeKick(cv);
     sSwipeAppliedStretch = 0.0;
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];

@@ -631,7 +631,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     CGFloat dx = ios27 ? 0.0 : cos(-3.0 * M_PI / 4.0) * 0.25;
     _darkLayer.startPoint = CGPointMake(0.5 + dx, 0.0); _darkLayer.endPoint = CGPointMake(0.5 - dx, 1.0);
     _fresnelLayer.startPoint = CGPointMake(0.5 + dx * 0.4, 0.0); _fresnelLayer.endPoint = CGPointMake(0.5 - dx * 0.4, 1.0);
-    if (ios27) { _specLayer.startPoint = CGPointMake(0.0, 0.5); _specLayer.endPoint = CGPointMake(1.0, 0.5); _fresnelLayer.startPoint = CGPointMake(0.5, 0.0); _fresnelLayer.endPoint = CGPointMake(0.5, 1.0); }
+    if (ios27) { _specLayer.startPoint = CGPointMake(0.0, 0.5); _specLayer.endPoint = CGPointMake(1.0, 0.5); _fresnelLayer.hidden = YES; }   // 0.8.160: no glow on the specular (fresnel off in iOS 27 mode)
     else { _specLayer.startPoint = CGPointMake(0.5 + dx, 0.0); _specLayer.endPoint = CGPointMake(0.5 - dx, 1.0); }
     _darkLayer.startPoint = CGPointMake(0.0, 0.5); _darkLayer.endPoint = CGPointMake(1.0, 0.5);
     [CATransaction commit];
