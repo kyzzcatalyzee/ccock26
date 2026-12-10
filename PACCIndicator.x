@@ -381,9 +381,9 @@ static const CGFloat kStretchRange = 220.0;              // finger distance (pt)
 static const CGFloat kStretchUp = 0.10;                  // up to 10% taller
 static const CGFloat kStretchIn = 0.05;                  // up to 5% narrower
 static const CGFloat kDragJitter = 4.0;                  // pt per frame that counts as real movement
-static const NSInteger kIdleFramesToReturn = 12;         // still frames before the tiles start returning
+static const NSInteger kIdleFramesToReturn = 4;         // still frames before the tiles start returning
 static const CGFloat kAttackTau = 0.10 / 1.1;
-static const CGFloat kReturnTau = 0.32 / 1.1;
+static const CGFloat kReturnTau = 0.18 / 1.1;
 
 @interface PACCSqueezeDriver : NSObject {
     CADisplayLink *_link;
@@ -444,7 +444,10 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
         al *= l.opacity;
         sc *= l.transform.m11;
     }
-    return o.y + pres.sublayerTransform.m42 + (al + sc) * 300.0;
+    // the pull of Control Center may move the whole window / its layer instead of the grid inside it
+    CALayer *wl = cv.window ? ((CALayer *)cv.window.layer.presentationLayer ?: cv.window.layer) : nil;
+    CGFloat wy = wl ? (wl.position.y + wl.transform.m42 + wl.bounds.origin.y) : 0.0;
+    return o.y + pres.sublayerTransform.m42 + wy + (al + sc) * 300.0;
 }
 // 0.8.160: the squeeze is applied as a short, held animation on each tile (replaced every frame) instead of a model transform: the glass
 // (filter) cards follow it, the main thread does no layout work and the grid stays cheap to drag. Text / artwork on the tall cards
@@ -496,8 +499,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     CATransform3D counter = CATransform3DMakeScale(1.0 / sx, 1.0 / sy, 1.0);
     for (NSDictionary *d in _tiles) {
         UIView *v = d[@"v"];
-        CGFloat h = CGRectGetHeight(v.bounds);
-        PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(sx, sy, 1.0), CATransform3DMakeTranslation(0, -(sy - 1.0) * h * 0.5, 0)));
+        PACCSqueezeSet(v.layer, CATransform3DMakeScale(sx, sy, 1.0));   // about the tile centre: grows up AND down (no upward shift)
         for (UIView *l in d[@"leaves"]) PACCSqueezeSet(l.layer, counter);
     }
     [CATransaction commit];
@@ -535,7 +537,9 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     _p += (goal - _p) * (1.0 - exp(-dt / tau));
     [self applyTo:cv];
     // wait the idle frames, or the link dies on its first tick (every pan event restarted it)
-    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn) { _p = 0.0; [self applyTo:cv]; [self stop]; }
+    NSInteger ps = PACCPresentationStateExt();
+    // CC is being pulled / closed (state 2/3): stay alive while the finger holds still
+    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn && ps != 2 && ps != 3) { _p = 0.0; [self applyTo:cv]; [self stop]; }
 }
 @end
 

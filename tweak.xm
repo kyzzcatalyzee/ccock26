@@ -728,6 +728,7 @@ static BOOL PACCStatusKeepVisible(void) {
     return gEnabled && gPACCLastStable == 1 && !gPACCClosingNow && !gEditModeActive && !gCCAModuleExpanded;
 }
 BOOL PACCClosingNowExt(void) { return gPACCClosingNow; }
+NSInteger PACCPresentationStateExt(void) { return gPACCPState; }   // 0.8.160: squeeze driver stays alive while CC is being pulled (2/3)
 
 #define kPACCLandExtra 420.0
 #define kPACCLandExtraLandscape 140.0 // landscape screen is only ~375pt tall, so a smaller extra drop is enough

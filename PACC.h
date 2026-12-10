@@ -127,6 +127,7 @@ BOOL PACCLIQApplyGlass(UIView *host, CGFloat radius);
 BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius);
 void PACCLIQSuppressEdgesIn(UIView *root, NSTimeInterval dur);
 void PACCOpenSquash(UIViewController *overlay);
+NSInteger PACCPresentationStateExt(void);
 void PACCCloseSquash(UIViewController *overlay);
 void PACCLIQSetFixedBlur(UIView *host, CGFloat blur);
 void PACCBigBlurView(UIView *v, CGFloat from, CGFloat to, CFTimeInterval dur, BOOL clearAtEnd);
