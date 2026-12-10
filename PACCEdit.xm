@@ -6689,6 +6689,8 @@ static NSDictionary *PACCC18GlyphInfo(NSString *mid) {
     if ([l containsString:@"appletvremote"] || [l containsString:@"tvremote"]) return @{@"png": @"appletvremote.gen4.fill"};
     if ([l containsString:@"guidedaccess"]) return @{@"png": @"lock.circle.dotted"};
     if (!gCC18Animated) return nil;
+    // 0.8.160: the animated .ca packages are built for the iOS 16 CCUICAPackageView; on iOS 15 they render broken (ghost rectangle, a lone yellow bar for Low Power), so the stock glyphs stay there
+    if (![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){16, 0, 0}]) return nil;
     if ([l containsString:@"lowpower"]) return @{@"pkg": @"LowPower", @"on": @"enabled", @"c": @[@1.0, @0.8, @0.0]};
     if ([l containsString:@"orientation"]) return @{@"pkg": @"OrientationLock", @"on": @"locked", @"off": @"unlocked", @"c": @[@1.0, @0.27, @0.23]};
     if ([l containsString:@"mutemodule"] || [l hasSuffix:@".mute"]) return @{@"pkg": @"Mute", @"on": @"silent", @"off": @"ringer", @"c": @[@1.0, @0.27, @0.23]};
@@ -6847,6 +6849,8 @@ static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback) {
     for (UIView *a = host; a; a = a.superview) {
         if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
             if (a.layer.cornerRadius > 1.0) r = a.layer.cornerRadius;
+            // 0.8.160: the container still carries the system radius (~32) on 2x2; the glass and its specular must use 28
+            if (PACCLIQIsActive() && fabs(a.bounds.size.width - a.bounds.size.height) <= 3.0 && MIN(a.bounds.size.width, a.bounds.size.height) > 120.0 && MIN(a.bounds.size.width, a.bounds.size.height) < 190.0) r = 28.0;
             break;
         }
     }
@@ -6859,6 +6863,12 @@ static void PACSyncClipRadii(UIView *mod) {
     if (R < 1.0) return;
     CGSize ms = mod.bounds.size;
     if (ms.width < 30.0 || ms.height < 30.0) return;
+    // 0.8.160: 2x2 container: force 28 on the container itself and on everything synced to it (the system leaves ~32 here)
+    if (fabs(ms.width - ms.height) <= 3.0 && MIN(ms.width, ms.height) > 120.0 && MIN(ms.width, ms.height) < 190.0 && fabs(R - 28.0) > 0.5) {
+        R = 28.0;
+        mod.layer.cornerRadius = R;
+        mod.layer.cornerCurve = kCACornerCurveContinuous;
+    }
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithArray:mod.subviews];
     NSUInteger seen = 0;
     while (q.count && seen++ < 150) {

@@ -552,7 +552,8 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
             (id)[UIColor colorWithWhite:0 alpha:0.42].CGColor,
             (id)[UIColor colorWithWhite:0 alpha:0.38].CGColor];
         if (ios27) {
-            static const CGFloat stops[12] = {0.12, 0.25, 0.42, 0.62, 0.82, 0.95, 0.95, 0.82, 0.62, 0.42, 0.25, 0.12};
+            // 0.8.160: the ends stay clearly visible (was 0.12), so the line follows the corner curve instead of stopping where the curve starts
+            static const CGFloat stops[12] = {0.42, 0.50, 0.60, 0.72, 0.85, 0.95, 0.95, 0.85, 0.72, 0.60, 0.50, 0.42};
             NSMutableArray *cols = [NSMutableArray array], *locs = [NSMutableArray array];
             for (int k = 0; k < 12; k++) {
                 [cols addObject:(id)[UIColor colorWithWhite:1 alpha:stops[k] * maxAlpha].CGColor];
@@ -595,40 +596,41 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     _specLayer.frame = sr;
     _specMask.frame = CGRectMake(0, 0, sr.size.width, sr.size.height);
     _specMask.cornerRadius = srad; _specMask.cornerCurve = curve;
-    {   // soft white glow around the edge (like the real one): three stacked strokes, wide and faint to narrow and brighter, clipped to the inside of the outline
-        const CGFloat pad = 16.0;
+    {   // soft white glow just inside the edge: a blurred shadow of the area OUTSIDE the outline, clipped to the inside, so it fades smoothly (no concentric steps)
         if (!_glowLayer) {
             _glowLayer = [CALayer layer];
-            _glowLayer.allowsEdgeAntialiasing = YES;
             _glowMask = [CAShapeLayer layer];
             _glowMask.fillColor = UIColor.blackColor.CGColor;
-            _glowLayer.mask = _glowMask;   // inside the module only: nothing is drawn outside the edge
-            CGFloat gw[3] = {18.0, 10.0, 4.0};   // centred on the edge: half of each stroke is inside the module (always visible), half outside
-            CGFloat ga[3] = {0.07, 0.10, 0.14};
-            for (int gi = 0; gi < 3; gi++) {
-                CAShapeLayer *st = [CAShapeLayer layer];
-                st.fillColor = nil;
-                st.lineWidth = gw[gi];
-                st.strokeColor = [UIColor colorWithWhite:1.0 alpha:ga[gi]].CGColor;
-                [_glowLayer addSublayer:st];
-            }
+            _glowLayer.mask = _glowMask;
+            CAShapeLayer *ring = [CAShapeLayer layer];
+            ring.fillColor = UIColor.whiteColor.CGColor;
+            ring.fillRule = kCAFillRuleEvenOdd;
+            ring.shadowColor = UIColor.whiteColor.CGColor;
+            ring.shadowOpacity = 0.32f;
+            ring.shadowRadius = 4.0;
+            ring.shadowOffset = CGSizeZero;
+            [_glowLayer addSublayer:ring];
             [self.layer addSublayer:_glowLayer];
         }
         if (_glowLayer.superlayer != self.layer) [self.layer addSublayer:_glowLayer];
         _glowLayer.hidden = NO;
-        _glowLayer.opacity = _specHidden ? 0.0f : 1.0f;
-        (void)pad;
+        _glowLayer.opacity = 0.0f;   // 0.8.160: replaced by the fresnel glare (same as liquidass-27 LGSpecularHighlightView)
         _glowLayer.frame = rect;
         CGRect gb = CGRectMake(0, 0, rect.size.width, rect.size.height);
         UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:gb cornerRadius:radius];
         _glowMask.frame = gb;
         _glowMask.path = outline.CGPath;
-        for (CAShapeLayer *st in _glowLayer.sublayers) { st.frame = gb; st.path = outline.CGPath; }
+        UIBezierPath *ringPath = [UIBezierPath bezierPathWithRect:CGRectInset(gb, -30.0, -30.0)];
+        [ringPath appendPath:outline];
+        CAShapeLayer *ring = (CAShapeLayer *)_glowLayer.sublayers.firstObject;
+        ring.frame = gb;
+        ring.path = ringPath.CGPath;
+        ring.shadowPath = ringPath.CGPath;
     }
     CGFloat dx = ios27 ? 0.0 : cos(-3.0 * M_PI / 4.0) * 0.25;
     _darkLayer.startPoint = CGPointMake(0.5 + dx, 0.0); _darkLayer.endPoint = CGPointMake(0.5 - dx, 1.0);
     _fresnelLayer.startPoint = CGPointMake(0.5 + dx * 0.4, 0.0); _fresnelLayer.endPoint = CGPointMake(0.5 - dx * 0.4, 1.0);
-    if (ios27) { _specLayer.startPoint = CGPointMake(0.0, 0.5); _specLayer.endPoint = CGPointMake(1.0, 0.5); _fresnelLayer.hidden = YES; }
+    if (ios27) { _specLayer.startPoint = CGPointMake(0.0, 0.5); _specLayer.endPoint = CGPointMake(1.0, 0.5); _fresnelLayer.startPoint = CGPointMake(0.5, 0.0); _fresnelLayer.endPoint = CGPointMake(0.5, 1.0); }
     else { _specLayer.startPoint = CGPointMake(0.5 + dx, 0.0); _specLayer.endPoint = CGPointMake(0.5 - dx, 1.0); }
     _darkLayer.startPoint = CGPointMake(0.0, 0.5); _darkLayer.endPoint = CGPointMake(1.0, 0.5);
     [CATransaction commit];
