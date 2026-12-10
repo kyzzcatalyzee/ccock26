@@ -391,10 +391,14 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     CGFloat _p, _target, _lastSig, _anchor;
     BOOL _haveSig, _moving;
     NSInteger _idle;
-    CFTimeInterval _lastT;
+    CFTimeInterval _lastT, _forceUntil;
+    CGFloat _force;
+    NSInteger _noWin;
+    BOOL _logged;
 }
 + (instancetype)shared;
 - (void)kick:(UIView *)cv;
+- (void)pulse:(UIView *)cv opening:(BOOL)opening;
 @end
 
 @implementation PACCSqueezeDriver
@@ -412,13 +416,28 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
+// open / close of Control Center on every device (also home-button iPhones, where the grid may not move on screen): the squeeze is timed instead of
+// following movement. open: starts fully squeezed and eases back; close: squeezes while the sheet goes away.
+- (void)pulse:(UIView *)cv opening:(BOOL)opening {
+    [self kick:cv];
+    if (opening) { _p = 1.0; _target = 0.0; _force = 0.0; _forceUntil = 0.0; _idle = kIdleFramesToReturn; _moving = NO; }
+    else { _force = 1.0; _forceUntil = CACurrentMediaTime() + 0.45; }
+    _logged = NO;
+}
 - (void)stop {
     [_link invalidate]; _link = nil; _p = 0.0; _target = 0.0; _haveSig = NO; _moving = NO;
 }
 - (CGFloat)signalFor:(UIView *)cv {
     CALayer *pres = (CALayer *)cv.layer.presentationLayer ?: cv.layer;
     CGPoint o = cv.window ? [pres convertPoint:CGPointZero toLayer:cv.window.layer] : CGPointZero;
-    return o.y + pres.sublayerTransform.m42;
+    // home-button / gesture-tweak pulls often fade or scale the sheet instead of moving it: follow opacity and scale along the view chain too
+    CGFloat al = 1.0, sc = 1.0;
+    for (UIView *v = cv; v; v = v.superview) {
+        CALayer *l = (CALayer *)v.layer.presentationLayer ?: v.layer;
+        al *= l.opacity;
+        sc *= l.transform.m11;
+    }
+    return o.y + pres.sublayerTransform.m42 + (al + sc) * 300.0;
 }
 - (void)applyTo:(UIView *)cv {
     [CATransaction begin];
@@ -435,11 +454,13 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
 }
 - (void)tick:(CADisplayLink *)link {
     UIView *cv = _cv;
+    if (cv && !cv.window && gEnabled && !gEditModeActive && ++_noWin < 40) return;   // opening: the grid may not be in the window yet
     if (!cv || !cv.window || !gEnabled || gEditModeActive) {
         if (cv) { _p = 0.0; [self applyTo:cv]; }
         [self stop];
         return;
     }
+    _noWin = 0;
     CFTimeInterval now = CACurrentMediaTime();
     CGFloat dt = _lastT > 0.0 ? MIN(0.05, MAX(0.001, now - _lastT)) : (1.0 / 60.0);
     _lastT = now;
@@ -456,14 +477,18 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
         _idle++;
         if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
     }
-    CGFloat tau = (_target > _p) ? kAttackTau : kReturnTau;
-    _p += (_target - _p) * (1.0 - exp(-dt / tau));
+    CGFloat goal = _target;
+    if (_force > 0.0 && now < _forceUntil) goal = MAX(goal, _force);
+    if (!_logged && goal > 0.05) { _logged = YES; PACCSizeLog([NSString stringWithFormat:@"squeeze active p %.2f goal %.2f sig %.1f", _p, goal, sig]); }
+    CGFloat tau = (goal > _p) ? kAttackTau : kReturnTau;
+    _p += (goal - _p) * (1.0 - exp(-dt / tau));
     [self applyTo:cv];
-    if (_p < 0.002 && _target == 0.0 && !_moving) { _p = 0.0; [self applyTo:cv]; [self stop]; }
+    if (_p < 0.002 && goal == 0.0 && !_moving) { _p = 0.0; [self applyTo:cv]; [self stop]; }
 }
 @end
 
 static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; }
+__attribute__((unused)) static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
 
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
