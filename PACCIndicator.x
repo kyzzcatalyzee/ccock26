@@ -395,6 +395,9 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     CGFloat _force;
     NSInteger _noWin;
     BOOL _logged;
+    NSInteger _dbg;
+    NSArray<NSDictionary *> *_tiles;   // {v, leaves} cached while a squeeze is on
+    CGFloat _applied;
 }
 + (instancetype)shared;
 - (void)kick:(UIView *)cv;
@@ -415,6 +418,8 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     _haveSig = NO; _moving = NO; _lastT = 0.0;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    _logged = NO; _dbg = 0;
+    PACCSizeLog([NSString stringWithFormat:@"squeeze start window %d subviews %lu", cv.window ? 1 : 0, (unsigned long)cv.subviews.count]);
 }
 // open / close of Control Center on every device (also home-button iPhones, where the grid may not move on screen): the squeeze is timed instead of
 // following movement. open: starts fully squeezed and eases back; close: squeezes while the sheet goes away.
@@ -425,23 +430,75 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     _logged = NO;
 }
 - (void)stop {
+    PACCSizeLog(@"squeeze stop");
     [_link invalidate]; _link = nil; _p = 0.0; _target = 0.0; _haveSig = NO; _moving = NO;
 }
 - (CGFloat)signalFor:(UIView *)cv {
     CALayer *pres = (CALayer *)cv.layer.presentationLayer ?: cv.layer;
     CGPoint o = cv.window ? [pres convertPoint:CGPointZero toLayer:cv.window.layer] : CGPointZero;
-    return o.y + pres.sublayerTransform.m42;
+    // home-button / gesture-tweak pulls often fade or scale the sheet instead of moving it: follow opacity and scale along the view chain too
+    CGFloat al = 1.0, sc = 1.0;
+    int lvl = 0;
+    for (UIView *v = cv; v && lvl < 5; v = v.superview, lvl++) {
+        CALayer *l = (lvl == 0) ? pres : v.layer;   // cheap: only the grid itself needs its presentation layer
+        al *= l.opacity;
+        sc *= l.transform.m11;
+    }
+    return o.y + pres.sublayerTransform.m42 + (al + sc) * 300.0;
+}
+// 0.8.160: the squeeze is applied as a short, held animation on each tile (replaced every frame) instead of a model transform: the glass
+// (filter) cards follow it, the main thread does no layout work and the grid stays cheap to drag. Text / artwork on the tall cards
+// (Connectivity, Music 4x7) get the inverse scale so only the box stretches, the material inside keeps its shape.
+static void PACCSqueezeLeaves(UIView *root, CGSize cs, NSMutableArray *out, int depth) {
+    for (UIView *c in root.subviews) {
+        if (c.hidden || c.alpha < 0.01) continue;
+        if ([c isKindOfClass:UILabel.class] || [c isKindOfClass:UIImageView.class]) {
+            CGSize z = c.bounds.size;
+            if (z.width < cs.width * 0.9 || z.height < cs.height * 0.9) [out addObject:c];
+        } else if (depth < 4) PACCSqueezeLeaves(c, cs, out, depth + 1);
+    }
+}
+static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform"];
+    NSValue *val = [NSValue valueWithCATransform3D:t];
+    a.fromValue = val; a.toValue = val;
+    a.duration = 0.5;
+    a.fillMode = kCAFillModeForwards;
+    a.removedOnCompletion = NO;
+    [l addAnimation:a forKey:@"pacSq"];
 }
 - (void)applyTo:(UIView *)cv {
+    BOOL off = (_p < 0.0005);
+    if (!off && fabs(_p - _applied) < 0.002) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
+    if (off) {
+        for (NSDictionary *d in _tiles) {
+            UIView *v = d[@"v"];
+            [v.layer removeAnimationForKey:@"pacSq"];
+            for (UIView *l in d[@"leaves"]) [l.layer removeAnimationForKey:@"pacSq"];
+        }
+        _tiles = nil; _applied = 0.0;
+        [CATransaction commit];
+        return;
+    }
+    if (!_tiles) {
+        NSMutableArray *t = [NSMutableArray array];
+        for (UIView *v in PACCSwipeModuleViews(cv)) {
+            NSMutableArray *leaves = [NSMutableArray array];
+            if (CGRectGetHeight(v.bounds) > 300.0 || PACCIsConn(v)) PACCSqueezeLeaves(v, v.bounds.size, leaves, 0);
+            [t addObject:@{@"v": v, @"leaves": leaves}];
+        }
+        _tiles = t;
+    }
+    _applied = _p;
     CGFloat sy = 1.0 + kStretchUp * _p, sx = 1.0 - kStretchIn * _p;
-    BOOL off = (_p < 0.0005);
-    for (UIView *v in PACCSwipeModuleViews(cv)) {
-        CGFloat h = CGRectGetHeight(v.bounds), vx = sx;
-        if (PACCIsConn(v)) { PACCInnerSet(v, off ? 1.0 : sx); vx = 1.0; }   // the glass cards ignore a model scale on the box itself
-        v.layer.transform = off ? CATransform3DIdentity
-            : CATransform3DConcat(CATransform3DMakeScale(vx, sy, 1.0), CATransform3DMakeTranslation(0, -(sy - 1.0) * h * 0.5, 0));
+    CATransform3D counter = CATransform3DMakeScale(1.0 / sx, 1.0 / sy, 1.0);
+    for (NSDictionary *d in _tiles) {
+        UIView *v = d[@"v"];
+        CGFloat h = CGRectGetHeight(v.bounds);
+        PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(sx, sy, 1.0), CATransform3DMakeTranslation(0, -(sy - 1.0) * h * 0.5, 0)));
+        for (UIView *l in d[@"leaves"]) PACCSqueezeSet(l.layer, counter);
     }
     [CATransaction commit];
 }
@@ -471,17 +528,19 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
         if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
     }
     CGFloat goal = _target;
+    if (_dbg < 6) { _dbg++; PACCSizeLog([NSString stringWithFormat:@"squeeze tick sig %.1f step60 %.1f target %.2f p %.2f", sig, step60, _target, _p]); }
     if (_force > 0.0 && now < _forceUntil) goal = MAX(goal, _force);
     if (!_logged && goal > 0.05) { _logged = YES; PACCSizeLog([NSString stringWithFormat:@"squeeze active p %.2f goal %.2f sig %.1f", _p, goal, sig]); }
     CGFloat tau = (goal > _p) ? kAttackTau : kReturnTau;
     _p += (goal - _p) * (1.0 - exp(-dt / tau));
     [self applyTo:cv];
-    if (_p < 0.002 && goal == 0.0 && !_moving) { _p = 0.0; [self applyTo:cv]; [self stop]; }
+    // wait the idle frames, or the link dies on its first tick (every pan event restarted it)
+    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn) { _p = 0.0; [self applyTo:cv]; [self stop]; }
 }
 @end
 
 static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; }
-static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
+__attribute__((unused)) static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
 
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
@@ -550,8 +609,8 @@ __attribute__((unused)) static void PACCAddModuleOneWay(UIView *cv, CGFloat amou
 }
 
 // open / close of the Control Center: start the gesture-driven squeeze (it only squeezes if the grid actually moves)
-void PACCCloseSquash(UIViewController *overlay) { if (overlay) PACCSqueezePulse(ModuleCollection(overlay).view, NO); }
-void PACCOpenSquash(UIViewController *overlay) { if (overlay) PACCSqueezePulse(ModuleCollection(overlay).view, YES); }
+void PACCCloseSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKick(ModuleCollection(overlay).view); }
+void PACCOpenSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKick(ModuleCollection(overlay).view); }
 
 __attribute__((unused)) static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
     // arrives, goes ~5pt past the resting position in the direction it was travelling, then settles back
