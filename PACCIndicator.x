@@ -395,6 +395,7 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     CGFloat _force;
     NSInteger _noWin;
     BOOL _logged;
+    NSInteger _dbg;
 }
 + (instancetype)shared;
 - (void)kick:(UIView *)cv;
@@ -415,6 +416,8 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     _haveSig = NO; _moving = NO; _lastT = 0.0;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    _logged = NO; _dbg = 0;
+    PACCSizeLog([NSString stringWithFormat:@"squeeze start window %d subviews %lu", cv.window ? 1 : 0, (unsigned long)cv.subviews.count]);
 }
 // open / close of Control Center on every device (also home-button iPhones, where the grid may not move on screen): the squeeze is timed instead of
 // following movement. open: starts fully squeezed and eases back; close: squeezes while the sheet goes away.
@@ -425,6 +428,7 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
     _logged = NO;
 }
 - (void)stop {
+    PACCSizeLog(@"squeeze stop");
     [_link invalidate]; _link = nil; _p = 0.0; _target = 0.0; _haveSig = NO; _moving = NO;
 }
 - (CGFloat)signalFor:(UIView *)cv {
@@ -478,6 +482,7 @@ static const CGFloat kReturnTau = 0.32 / 1.1;
         if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
     }
     CGFloat goal = _target;
+    if (_dbg < 6) { _dbg++; PACCSizeLog([NSString stringWithFormat:@"squeeze tick sig %.1f step60 %.1f target %.2f p %.2f", sig, step60, _target, _p]); }
     if (_force > 0.0 && now < _forceUntil) goal = MAX(goal, _force);
     if (!_logged && goal > 0.05) { _logged = YES; PACCSizeLog([NSString stringWithFormat:@"squeeze active p %.2f goal %.2f sig %.1f", _p, goal, sig]); }
     CGFloat tau = (goal > _p) ? kAttackTau : kReturnTau;
