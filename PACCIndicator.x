@@ -383,7 +383,7 @@ static const CGFloat kStretchIn = 0.05;                  // up to 5% narrower
 static const CGFloat kDragJitter = 4.0;                  // pt per frame that counts as real movement
 static const NSInteger kIdleFramesToReturn = 4;         // still frames before the tiles start returning
 static const CGFloat kAttackTau = 0.10 / 1.1;
-static const CGFloat kReturnTau = 0.0 / 1.0;
+static const CGFloat kReturnTau = 0.05 / 1.1;
 
 @interface PACCSqueezeDriver : NSObject {
     CADisplayLink *_link;
@@ -608,7 +608,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     if (_dbg < 3 || (_dbg < 14 && step60 > 1.0)) { _dbg++; PACCSizeLog([NSString stringWithFormat:@"squeeze tick sig %.1f step60 %.1f target %.2f p %.2f", sig, step60, _target, _p]); }
     if (_force > 0.0 && now < _forceUntil) goal = MAX(goal, _force);
     if (!_logged && goal > 0.05) { _logged = YES; PACCSizeLog([NSString stringWithFormat:@"squeeze active p %.2f goal %.2f sig %.1f", _p, goal, sig]); }
-    CGFloat tau = (goal > _p) ? kAttackTau : kReturnTau;
+    CGFloat tau = MAX(0.02, (goal > _p) ? kAttackTau : kReturnTau);   // tau 0 = no smoothing at all (jumps straight to the goal)
     _p += (goal - _p) * (1.0 - exp(-dt / tau));
     [self applyTo:cv];
     // wait the idle frames, or the link dies on its first tick (every pan event restarted it)

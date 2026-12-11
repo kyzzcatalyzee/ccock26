@@ -7190,7 +7190,8 @@ static void PACRefreshPresentationImpl(UIViewController *m, UIViewController *ov
     sig = (sig ^ curH) * 1099511628211ULL;
     sig = (sig ^ (NSUInteger)newText.hash) * 1099511628211ULL;
     BOOL wideRow = (curW > 1 && curH == 1);
-    BOOL hasState = wideRow && (isOrient || PACModuleHasState(mid));
+    BOOL isRecordMid = [midLower containsString:@"screencapture"] || [midLower containsString:@"replaykit"] || [midLower containsString:@"screenrecord"];
+    BOOL hasState = wideRow && (isOrient || isRecordMid || PACModuleHasState(mid));
     BOOL isSel = NO;
     if ([buttonView isKindOfClass:UIControl.class]) isSel = ((UIControl *)buttonView).selected;
     sig = (sig ^ (isSel ? 7ULL : 3ULL)) * 1099511628211ULL;
@@ -7238,13 +7239,17 @@ static void PACRefreshPresentationImpl(UIViewController *m, UIViewController *ov
     if (wideRow) {
         titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
         titleLabel.textColor = isSel && hasState ? UIColor.blackColor : UIColor.whiteColor;
+        subLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
         subLabel.text = isOrient ? (isSel ? @"Locked" : @"Unlocked") : (isSel ? @"On" : @"Off");
         subLabel.textColor = isSel ? [UIColor colorWithWhite:0 alpha:0.5] : [UIColor colorWithWhite:1 alpha:0.6];
         subLabel.hidden = !hasState;
     } else {
         titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
-        titleLabel.textColor = UIColor.whiteColor;
-        subLabel.hidden = YES;
+        titleLabel.textColor = (isSel && isRecordMid) ? UIColor.blackColor : UIColor.whiteColor;   // recording on: the button turns white, so the text goes black
+        subLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+        subLabel.text = isSel ? @"On" : @"Off";
+        subLabel.textColor = isSel ? [UIColor colorWithWhite:0 alpha:0.5] : [UIColor colorWithWhite:1 alpha:0.6];
+        subLabel.hidden = !(isRecordMid && curW > 1 && curH > 1);   // 2x2 Screen Recording: On / Off line under the name like the 2x1
     }
 
     if (created) {
@@ -7306,7 +7311,10 @@ static void PACRefreshPresentationImpl(UIViewController *m, UIViewController *ov
         if (top < 2.0) top = 2.0;
         subLabel.frame = CGRectMake(textX, top + titleH, textW, subH);
     } else {
-        top = MAX(kPACCell + 7.0, H - 17.3333 - titleH);
+        BOOL subOn = !subLabel.hidden && !wideRow;
+        CGFloat subH2 = subOn ? ceil(subLabel.font.lineHeight) : 0.0;
+        top = MAX(kPACCell + 7.0, H - 17.3333 - subH2 - titleH);
+        if (subOn) subLabel.frame = CGRectMake(textX, top + titleH, textW, subH2);
     }
     CGRect labelFrame = CGRectMake(textX, top, textW, titleH);
     if (created) {
