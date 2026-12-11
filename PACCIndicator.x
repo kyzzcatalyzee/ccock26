@@ -103,7 +103,7 @@ static void PACCAddSmoothSlide(CALayer *layer, CATransform3D from, CATransform3D
     spring.toValue   = @(to.m42);
     spring.mass = 1.0;
     spring.stiffness = 170.0;
-    spring.damping = 19.0;   // 0.8.160: under-damped (zeta ~0.73): the page overshoots its final position a little and settles, like the reference video
+    spring.damping = 21.5;   // 0.8.160: under-damped (zeta ~0.83): ~1% overshoot past the final position, then settles
     spring.initialVelocity = 0.0;
     spring.duration = spring.settlingDuration;
     spring.fillMode = kCAFillModeBackwards;
@@ -504,7 +504,7 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
 // 0.8.160: the squeeze is applied as a short, held animation on each tile (replaced every frame) instead of a model transform: the glass
 // (filter) cards follow it, the main thread does no layout work and the grid stays cheap to drag. Text / artwork on the tall cards
 // (Connectivity, Music 4x7) get the inverse scale so only the box stretches, the material inside keeps its shape.
-static void PACCSqueezeLeaves(UIView *root, CGSize cs, NSMutableArray *out, int depth) {
+__attribute__((unused)) static void PACCSqueezeLeaves(UIView *root, CGSize cs, NSMutableArray *out, int depth) {
     for (UIView *c in root.subviews) {
         if (c.hidden || c.alpha < 0.01) continue;
         if ([c isKindOfClass:UILabel.class] || [c isKindOfClass:UIImageView.class]) {
@@ -531,7 +531,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
         for (NSDictionary *d in _tiles) {
             UIView *v = d[@"v"];
             [v.layer removeAnimationForKey:@"pacSq"];
-            for (UIView *l in d[@"leaves"]) [l.layer removeAnimationForKey:@"pacSq"];
+            for (UIView *l in d[@"inner"]) [l.layer removeAnimationForKey:@"pacSq"];
         }
         _tiles = nil; _applied = 0.0;
         [CATransaction commit];
@@ -540,21 +540,37 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     if (!_tiles) {
         NSMutableArray *t = [NSMutableArray array];
         for (UIView *v in PACCSwipeModuleViews(cv)) {
-            NSMutableArray *leaves = [NSMutableArray array];
-            if (CGRectGetHeight(v.bounds) > 300.0 || PACCIsConn(v)) PACCSqueezeLeaves(v, v.bounds.size, leaves, 0);
-            [t addObject:@{@"v": v, @"leaves": leaves}];
+            [t addObject:@{@"v": v, @"inner": PACCIsConn(v) ? PACCInnerViews(v) : @[]}];
         }
         _tiles = t;
     }
     _applied = _p; _appliedDir = _dir;
     CGFloat sy = 1.0 + kStretchUp * _p, sx = 1.0 - kStretchIn * _p;
-    CATransform3D counter = CATransform3DMakeScale(1.0 / sx, 1.0 / sy, 1.0);
+    // same geometry as the old page stretch: the page grows lengthways as one block (modules and gaps), clamped to the page,
+    // tall cards (Connectivity / Music 4x7) get no cap, Connectivity narrows its inner boxes instead of the card
+    PACCClampStretch(cv, &sx, &sy);
+    CGFloat grow = sy - 1.0;
+    NSMutableDictionary<NSNumber *, NSValue *> *ext = [NSMutableDictionary dictionary];
     for (NSDictionary *d in _tiles) {
         UIView *v = d[@"v"];
-        // grows in the direction of the drag: pulling down keeps the tile's top edge and grows it downward, dragging up keeps the bottom edge
-        CGFloat h = CGRectGetHeight(v.bounds);
-        PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(sx, sy, 1.0), CATransform3DMakeTranslation(0, _dir * (sy - 1.0) * h * 0.5, 0)));
-        for (UIView *l in d[@"leaves"]) PACCSqueezeSet(l.layer, counter);
+        NSNumber *pg = @(PACCStretchPage(v));
+        CGFloat t = v.center.y - CGRectGetHeight(v.bounds) * 0.5, b = v.center.y + CGRectGetHeight(v.bounds) * 0.5;
+        CGPoint e = ext[pg] ? ext[pg].CGPointValue : CGPointMake(CGFLOAT_MAX, -CGFLOAT_MAX);
+        ext[pg] = [NSValue valueWithCGPoint:CGPointMake(MIN(e.x, t), MAX(e.y, b))];
+    }
+    for (NSDictionary *d in _tiles) {
+        UIView *v = d[@"v"];
+        CGPoint e = ext[@(PACCStretchPage(v))].CGPointValue;
+        // grows in the direction of the drag: pulling down keeps the page's top edge and grows it downward, dragging up keeps the bottom edge
+        CGFloat ref = (_dir >= 0.0) ? e.x : e.y;
+        CGFloat ty = (v.center.y - ref) * grow;
+        if (CGRectGetHeight(v.bounds) > 300.0) ty = 0.0;   // tall cards (Connectivity / Music 4x7) stretch symmetrically about their own centre
+        CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey);
+        if (PACCIsConn(v)) {
+            for (UIView *c in d[@"inner"]) PACCSqueezeSet(c.layer, CATransform3DMakeScale(ex, 1.0, 1.0));
+            ex = 1.0;
+        }
+        PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, ty, 0)));
     }
     [CATransaction commit];
 }
@@ -1654,6 +1670,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                 if ([NSStringFromClass(s.class) containsString:@"Slider"]) { why = "slider"; break; }
             }
         }
+        PACCSizeLog([NSString stringWithFormat:@"swipe begin page %ld/%lu vy %.0f: %s", (long)self.currentPage, (unsigned long)self.pageCount, v.y, why ?: "yes"]);
         PACCCrashLog([NSString stringWithFormat:@"swipe begin page %ld/%lu vy %.0f: %s", (long)self.currentPage,
                       (unsigned long)self.pageCount, v.y, why ?: "yes"]);
         return why == NULL;
