@@ -103,7 +103,7 @@ static void PACCAddSmoothSlide(CALayer *layer, CATransform3D from, CATransform3D
     spring.toValue   = @(to.m42);
     spring.mass = 1.0;
     spring.stiffness = 170.0;
-    spring.damping = 28.0;
+    spring.damping = 19.0;   // 0.8.160: under-damped (zeta ~0.73): the page overshoots its final position a little and settles, like the reference video
     spring.initialVelocity = 0.0;
     spring.duration = spring.settlingDuration;
     spring.fillMode = kCAFillModeBackwards;
@@ -1647,7 +1647,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         if (!host || !gPagingEnabled || self.pageCount <= 1 || gEditModeActive || self.transitionActive) why = "state";
         else if (fabs(v.y) < fabs(v.x) * 1.4) why = "not vertical";
         else if (v.y < 0.0 && self.currentPage + 1 >= self.pageCount) why = "last page";
-        else if (v.y >= 0.0 && self.currentPage == 0) why = "first page (close)";
+        // 0.8.160: a pull DOWN on the first page now begins the pan too (rubber band like stock iOS); it used to be rejected, so the grid never moved
         if (!why) {
             UIView *hit = [host hitTest:[pan locationInView:host] withEvent:nil];
             for (UIView *s = hit; s && s != host; s = s.superview) {
