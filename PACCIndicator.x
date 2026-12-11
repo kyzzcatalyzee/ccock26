@@ -391,7 +391,7 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
     CGFloat _p, _target, _lastSig, _anchor;
     BOOL _haveSig, _moving;
     NSInteger _idle;
-    CFTimeInterval _lastT, _forceUntil;
+    CFTimeInterval _lastT, _forceUntil, _aliveUntil;
     CGFloat _force;
     NSInteger _noWin;
     BOOL _logged;
@@ -402,6 +402,7 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
 + (instancetype)shared;
 - (void)kick:(UIView *)cv;
 - (void)pulse:(UIView *)cv opening:(BOOL)opening;
+- (void)kickLong:(UIView *)cv;
 @end
 
 @implementation PACCSqueezeDriver
@@ -414,6 +415,7 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
     if (!cv) return;
     _cv = cv;
     _idle = 0;
+    _aliveUntil = MAX(_aliveUntil, CACurrentMediaTime() + 0.15);
     if (_link) return;
     _haveSig = NO; _moving = NO; _lastT = 0.0;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
@@ -429,6 +431,8 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
     else { _force = 1.0; _forceUntil = CACurrentMediaTime() + 0.45; }
     _logged = NO;
 }
+// CC open / close: the stock animation starts a moment after the state change, so wait up to 1 s for it to begin moving
+- (void)kickLong:(UIView *)cv { [self kick:cv]; _aliveUntil = CACurrentMediaTime() + 1.0; }
 - (void)stop {
     PACCSizeLog(@"squeeze stop");
     [_link invalidate]; _link = nil; _p = 0.0; _target = 0.0; _haveSig = NO; _moving = NO;
@@ -450,7 +454,16 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
     // the pull of Control Center may move the whole window / its layer instead of the grid inside it
     CALayer *wl = cv.window ? ((CALayer *)cv.window.layer.presentationLayer ?: cv.window.layer) : nil;
     CGFloat wy = wl ? (wl.position.y + wl.transform.m42 + wl.bounds.origin.y) : 0.0;
-    return o.y + pres.sublayerTransform.m42 + wy + (al + sc) * 300.0;
+    // the stock open / close of CC moves or fades the module tiles themselves (the grid view stays put): follow a few tiles (position and
+    // opacity only: our own squeeze changes the tile transform, which would feed back)
+    CGFloat ty = 0.0; int n = 0;
+    for (UIView *t in cv.subviews) {
+        if (t.hidden || CGRectGetHeight(t.bounds) < 8.0 || CGRectGetWidth(t.bounds) < 8.0) continue;
+        CALayer *tl = (CALayer *)t.layer.presentationLayer ?: t.layer;
+        ty += tl.position.y + tl.opacity * 300.0;
+        if (++n >= 3) break;
+    }
+    return o.y + pres.sublayerTransform.m42 + wy + (al + sc) * 300.0 + ty;
 }
 // 0.8.160: the squeeze is applied as a short, held animation on each tile (replaced every frame) instead of a model transform: the glass
 // (filter) cards follow it, the main thread does no layout work and the grid stays cheap to drag. Text / artwork on the tall cards
@@ -542,11 +555,12 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     // wait the idle frames, or the link dies on its first tick (every pan event restarted it)
     NSInteger ps = PACCPresentationStateExt();
     // CC is being pulled / closed (state 2/3): stay alive while the finger holds still
-    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn && ps != 2 && ps != 3) { _p = 0.0; [self applyTo:cv]; [self stop]; }
+    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn && ps != 2 && ps != 3 && now >= _aliveUntil) { _p = 0.0; [self applyTo:cv]; [self stop]; }
 }
 @end
 
 static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; }
+static void PACCSqueezeKickLong(UIView *cv) { [[PACCSqueezeDriver shared] kickLong:cv]; }
 __attribute__((unused)) static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
 
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
@@ -616,8 +630,8 @@ __attribute__((unused)) static void PACCAddModuleOneWay(UIView *cv, CGFloat amou
 }
 
 // open / close of the Control Center: start the gesture-driven squeeze (it only squeezes if the grid actually moves)
-void PACCCloseSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKick(ModuleCollection(overlay).view); }
-void PACCOpenSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKick(ModuleCollection(overlay).view); }
+void PACCCloseSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKickLong(ModuleCollection(overlay).view); }
+void PACCOpenSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKickLong(ModuleCollection(overlay).view); }
 
 __attribute__((unused)) static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
     // arrives, goes ~5pt past the resting position in the direction it was travelling, then settles back
