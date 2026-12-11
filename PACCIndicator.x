@@ -400,9 +400,13 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
     NSInteger _dbg;
     NSArray<NSDictionary *> *_tiles;   // {v, leaves} cached while a squeeze is on
     CGFloat _applied, _dir, _appliedDir, _pullShift;
-    BOOL _pulling;
+    BOOL _pulling, _releasing, _softReturn;
+    CGFloat _relHold;
+    BOOL _relArmed;
+    CFTimeInterval _relT;
 }
 + (instancetype)shared;
+- (void)releaseKick:(UIView *)cv;
 - (void)kick:(UIView *)cv;
 - (void)pulse:(UIView *)cv opening:(BOOL)opening;
 - (void)kickLong:(UIView *)cv;
@@ -415,6 +419,8 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
     dispatch_once(&once, ^{ d = [PACCSqueezeDriver new]; });
     return d;
 }
+// the page slide after a release: the squeeze follows the slide's SPEED, so it fades smoothly and is gone exactly when the page arrives
+- (void)releaseKick:(UIView *)cv { _releasing = YES; _softReturn = NO; _relArmed = NO; _relT = CACurrentMediaTime(); _relHold = MAX(_p, _target); [self kick:cv]; }
 - (void)kick:(UIView *)cv {
     if (!cv) return;
     _cv = cv;
@@ -605,20 +611,28 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
         if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
     }
     CGFloat goal = _target;
+    if (_releasing) {
+        // after a release the squeeze is held while the page slides and only lets go when the slide is about to arrive
+        if (step60 >= 12.0) _relArmed = YES;   // the spring starts slow: only let go after the slide has really got going
+        if ((_relArmed && step60 < 7.0) || (now - _relT) > 0.9) { _releasing = NO; _softReturn = YES; _target = 0.0; _moving = NO; _idle = kIdleFramesToReturn; goal = 0.0; }
+        else { goal = _relHold; _idle = 0; }
+    }
     if (_dbg < 3 || (_dbg < 14 && step60 > 1.0)) { _dbg++; PACCSizeLog([NSString stringWithFormat:@"squeeze tick sig %.1f step60 %.1f target %.2f p %.2f", sig, step60, _target, _p]); }
     if (_force > 0.0 && now < _forceUntil) goal = MAX(goal, _force);
     if (!_logged && goal > 0.05) { _logged = YES; PACCSizeLog([NSString stringWithFormat:@"squeeze active p %.2f goal %.2f sig %.1f", _p, goal, sig]); }
-    CGFloat tau = MAX(0.02, (goal > _p) ? kAttackTau : kReturnTau);   // tau 0 = no smoothing at all (jumps straight to the goal)
+    CGFloat tau = MAX(0.02, (goal > _p) ? kAttackTau : (_softReturn ? 0.09 : kReturnTau));   // tau 0 = no smoothing at all (jumps straight to the goal)
     _p += (goal - _p) * (1.0 - exp(-dt / tau));
     [self applyTo:cv];
     // wait the idle frames, or the link dies on its first tick (every pan event restarted it)
     NSInteger ps = PACCPresentationStateExt();
     // CC is being pulled / closed (state 2/3): stay alive while the finger holds still
+    if (_p < 0.002) _softReturn = NO;
     if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn && ps != 2 && ps != 3 && now >= _aliveUntil && !_pulling) { _p = 0.0; [self applyTo:cv]; [self stop]; }
 }
 @end
 
 static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; }
+static void PACCSqueezeRelease(UIView *cv) { [[PACCSqueezeDriver shared] releaseKick:cv]; }
 void PACCSqueezeFeed(UIViewController *overlay, CGFloat y) {
     if (!overlay) return;
     UIView *cv = ModuleCollection(overlay).view;
@@ -1041,7 +1055,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     (void)endStretch;
     (void)jellyX; (void)jellyY;   // 0.8.160: the squeeze driver returns the tiles itself
-    PACCSqueezeKick(cv);
+    PACCSqueezeRelease(cv);
     sSwipeAppliedStretch = 0.0;
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];

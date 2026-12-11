@@ -7191,7 +7191,9 @@ static void PACRefreshPresentationImpl(UIViewController *m, UIViewController *ov
     sig = (sig ^ (NSUInteger)newText.hash) * 1099511628211ULL;
     BOOL wideRow = (curW > 1 && curH == 1);
     BOOL isRecordMid = [midLower containsString:@"screencapture"] || [midLower containsString:@"replaykit"] || [midLower containsString:@"screenrecord"];
-    BOOL hasState = wideRow && (isOrient || isRecordMid || PACModuleHasState(mid));
+    BOOL hasState = wideRow && !isRecordMid && (isOrient || PACModuleHasState(mid));
+    BOOL stateful = isOrient || isRecordMid || PACModuleHasState(mid);   // the button turns white when on
+    BOOL showState = !isRecordMid && (isOrient || PACModuleHasState(mid));
     BOOL isSel = NO;
     if ([buttonView isKindOfClass:UIControl.class]) isSel = ((UIControl *)buttonView).selected;
     sig = (sig ^ (isSel ? 7ULL : 3ULL)) * 1099511628211ULL;
@@ -7238,18 +7240,18 @@ static void PACRefreshPresentationImpl(UIViewController *m, UIViewController *ov
     }
     if (wideRow) {
         titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-        titleLabel.textColor = isSel && hasState ? UIColor.blackColor : UIColor.whiteColor;
+        titleLabel.textColor = isSel && (hasState || isRecordMid) ? UIColor.blackColor : UIColor.whiteColor;
         subLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
         subLabel.text = isOrient ? (isSel ? @"Locked" : @"Unlocked") : (isSel ? @"On" : @"Off");
         subLabel.textColor = isSel ? [UIColor colorWithWhite:0 alpha:0.5] : [UIColor colorWithWhite:1 alpha:0.6];
         subLabel.hidden = !hasState;
     } else {
         titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
-        titleLabel.textColor = (isSel && isRecordMid) ? UIColor.blackColor : UIColor.whiteColor;   // recording on: the button turns white, so the text goes black
+        titleLabel.textColor = (isSel && stateful) ? UIColor.blackColor : UIColor.whiteColor;   // on: the button turns white, so the text goes black
         subLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
-        subLabel.text = isSel ? @"On" : @"Off";
+        subLabel.text = isOrient ? (isSel ? @"Locked" : @"Unlocked") : (isSel ? @"On" : @"Off");
         subLabel.textColor = isSel ? [UIColor colorWithWhite:0 alpha:0.5] : [UIColor colorWithWhite:1 alpha:0.6];
-        subLabel.hidden = !(isRecordMid && curW > 1 && curH > 1);   // 2x2 Screen Recording: On / Off line under the name like the 2x1
+        subLabel.hidden = !(showState && curW > 1 && curH > 1);   // 2x2: On / Off line under the name like the 2x1 (not for Screen Recording)
     }
 
     if (created) {
