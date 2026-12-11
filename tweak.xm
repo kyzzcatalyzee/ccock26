@@ -1177,7 +1177,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
 }
 - (void)_handleDismissalPanGestureRecognizer:(UIPanGestureRecognizer *)g {
     %orig;
-    if (gEnabled && !gEditModeActive && [g isKindOfClass:UIPanGestureRecognizer.class]) PACCSqueezeFeed((UIViewController *)(id)self, [g translationInView:g.view].y);
+    if (gEnabled && !gEditModeActive && [g isKindOfClass:UIPanGestureRecognizer.class]) PACCSqueezePull((UIViewController *)(id)self, [g translationInView:g.view].y, (NSInteger)g.state);
 }
 
 - (void)setPresentationState:(NSInteger)state {

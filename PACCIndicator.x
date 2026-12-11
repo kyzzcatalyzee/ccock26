@@ -383,7 +383,7 @@ static const CGFloat kStretchIn = 0.05;                  // up to 5% narrower
 static const CGFloat kDragJitter = 4.0;                  // pt per frame that counts as real movement
 static const NSInteger kIdleFramesToReturn = 4;         // still frames before the tiles start returning
 static const CGFloat kAttackTau = 0.10 / 1.1;
-static const CGFloat kReturnTau = 0.18 / 1.1;
+static const CGFloat kReturnTau = 0.10 / 1.1;
 
 @interface PACCSqueezeDriver : NSObject {
     CADisplayLink *_link;
@@ -406,7 +406,7 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
 - (void)kick:(UIView *)cv;
 - (void)pulse:(UIView *)cv opening:(BOOL)opening;
 - (void)kickLong:(UIView *)cv;
-- (void)feed:(CGFloat)y cv:(UIView *)cv;
+- (void)feed:(CGFloat)y cv:(UIView *)cv follow:(BOOL)follow;
 @end
 
 @implementation PACCSqueezeDriver
@@ -438,12 +438,12 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
 // CC open / close: the stock animation starts a moment after the state change, so wait up to 1 s for it to begin moving
 - (void)kickLong:(UIView *)cv { [self kick:cv]; _aliveUntil = CACurrentMediaTime() + 1.0; }
 // finger position of the Control Center pull / dismissal gesture itself (hooked in tweak.xm): used instead of the measured grid movement while it is fresh
-- (void)feed:(CGFloat)y cv:(UIView *)cv {
+- (void)feed:(CGFloat)y cv:(UIView *)cv follow:(BOOL)follow {
     _ext = y; _extT = CACurrentMediaTime();
     [self kick:cv];
     // stock behaviour: pulling down moves the whole Control Center down with the finger (rubber band). The tweak locks the native scroll, so the
     // grid stayed put: follow the finger here, damped, and spring back when the gesture ends (see tick:)
-    if (NO && y > 0.0) {   // disabled: the open-CC pull is moved by the stock transition itself; the pull-down on an OPEN CC is handled in swipePan
+    if (follow && y > 0.0) {   // only the dismissal pan of an OPEN CC (pull from the status bar); opening is moved by the stock transition
         _pulling = YES;
         _pullShift = 0.5 * y / (1.0 + y / 450.0);
         [CATransaction begin];
@@ -562,7 +562,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
         UIView *v = d[@"v"];
         CGPoint e = ext[@(PACCStretchPage(v))].CGPointValue;
         // grows in the direction of the drag: pulling down keeps the page's top edge and grows it downward, dragging up keeps the bottom edge
-        CGFloat ref = (_dir >= 0.0) ? e.x : e.y;
+        CGFloat ref = (_dir >= 0.0) ? e.y : e.x;
         CGFloat ty = (v.center.y - ref) * grow;
         if (CGRectGetHeight(v.bounds) > 300.0) ty = 0.0;   // tall cards (Connectivity / Music 4x7) stretch symmetrically about their own centre
         CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey);
@@ -622,7 +622,14 @@ static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; 
 void PACCSqueezeFeed(UIViewController *overlay, CGFloat y) {
     if (!overlay) return;
     UIView *cv = ModuleCollection(overlay).view;
-    if (cv) [[PACCSqueezeDriver shared] feed:y cv:cv];
+    if (cv) [[PACCSqueezeDriver shared] feed:y cv:cv follow:NO];
+}
+void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate) {
+    if (!overlay) return;
+    UIView *cv = ModuleCollection(overlay).view;
+    if (!cv) return;
+    if (gstate >= 3) { [[PACCSqueezeDriver shared] endPull:cv]; return; }
+    [[PACCSqueezeDriver shared] feed:y cv:cv follow:YES];
 }
 static void PACCSqueezeKickLong(UIView *cv) { [[PACCSqueezeDriver shared] kickLong:cv]; }
 __attribute__((unused)) static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
