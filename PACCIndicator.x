@@ -383,7 +383,7 @@ static const CGFloat kStretchIn = 0.05;                  // up to 5% narrower
 static const CGFloat kDragJitter = 4.0;                  // pt per frame that counts as real movement
 static const NSInteger kIdleFramesToReturn = 4;         // still frames before the tiles start returning
 static const CGFloat kAttackTau = 0.10 / 1.1;
-static const CGFloat kReturnTau = 0.0 / 0.5;
+static const CGFloat kReturnTau = 0.0 / 1.0;
 
 @interface PACCSqueezeDriver : NSObject {
     CADisplayLink *_link;
