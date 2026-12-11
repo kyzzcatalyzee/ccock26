@@ -1180,6 +1180,29 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     if (gEnabled && !gEditModeActive && [g isKindOfClass:UIPanGestureRecognizer.class]) PACCSqueezePull((UIViewController *)(id)self, [g translationInView:g.view].y, (NSInteger)g.state);
 }
 
+// 0.8.160: the same gesture hooks the reference tweak (imsojelly-cc18) uses: on the device's iOS the CC pull / close goes through
+// _dismissalPanGestureRecognizerBegan/Changed/Ended/Cancelled and endPresentationWithLocation, not only through _handleDismissalPanGestureRecognizer
+- (void)_dismissalPanGestureRecognizerBegan:(UIPanGestureRecognizer *)g {
+    %orig;
+    if (gEnabled && !gEditModeActive && [g isKindOfClass:UIPanGestureRecognizer.class]) PACCSqueezePull((UIViewController *)(id)self, [g translationInView:g.view].y, 1);
+}
+- (void)_dismissalPanGestureRecognizerChanged:(UIPanGestureRecognizer *)g {
+    %orig;
+    if (gEnabled && !gEditModeActive && [g isKindOfClass:UIPanGestureRecognizer.class]) PACCSqueezePull((UIViewController *)(id)self, [g translationInView:g.view].y, 2);
+}
+- (void)_dismissalPanGestureRecognizerEnded:(UIPanGestureRecognizer *)g {
+    %orig;
+    if (gEnabled && !gEditModeActive) PACCSqueezePull((UIViewController *)(id)self, 0.0, 3);
+}
+- (void)_dismissalPanGestureRecognizerCancelled:(UIPanGestureRecognizer *)g {
+    %orig;
+    if (gEnabled && !gEditModeActive) PACCSqueezePull((UIViewController *)(id)self, 0.0, 4);
+}
+- (void)endPresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
+    %orig;
+    if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
+}
+
 - (void)setPresentationState:(NSInteger)state {
     %orig;
     UIViewController *overlay = (UIViewController *)(id)self;

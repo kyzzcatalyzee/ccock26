@@ -402,12 +402,15 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
     CGFloat _applied, _dir, _appliedDir, _pullShift;
     BOOL _pulling, _releasing, _softReturn;
     CGFloat _relHold;
-    BOOL _relArmed, _postRelease;
+    BOOL _relArmed, _postRelease, _relNatural, _lastFeedFollow;
+    CGFloat _lastFeedY;
+    CFTimeInterval _lastFeedT;
     CGFloat _relFrom, _relTo;
     CFTimeInterval _relT;
 }
 + (instancetype)shared;
 - (void)releaseKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to;
+- (void)tapKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to;
 - (void)kick:(UIView *)cv;
 - (void)pulse:(UIView *)cv opening:(BOOL)opening;
 - (void)kickLong:(UIView *)cv;
@@ -421,7 +424,9 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
     return d;
 }
 // the page slide after a release: the squeeze follows the slide's SPEED, so it fades smoothly and is gone exactly when the page arrives
-- (void)releaseKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to { _relFrom = from; _relTo = to; _releasing = YES; _softReturn = NO; _postRelease = NO; _relArmed = NO; _relT = CACurrentMediaTime(); _relHold = MAX(_p, _target); [self kick:cv]; }
+- (void)releaseKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to { _relFrom = from; _relTo = to; _releasing = YES; _softReturn = NO; _postRelease = NO; _relNatural = NO; _relArmed = NO; _relT = CACurrentMediaTime(); _relHold = MAX(_p, _target); [self kick:cv]; }
+// tapping a page icon: nobody drags, so the squeeze follows the slide itself and is let go at the same point as after a swipe
+- (void)tapKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to { [self releaseKick:cv from:from to:to]; _relNatural = YES; }
 - (void)kick:(UIView *)cv {
     if (!cv) return;
     _cv = cv;
@@ -446,13 +451,19 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
 - (void)kickLong:(UIView *)cv { [self kick:cv]; _aliveUntil = CACurrentMediaTime() + 1.0; }
 // finger position of the Control Center pull / dismissal gesture itself (hooked in tweak.xm): used instead of the measured grid movement while it is fresh
 - (void)feed:(CGFloat)y cv:(UIView *)cv follow:(BOOL)follow {
-    _ext = y; _extT = CACurrentMediaTime();
+    CFTimeInterval nowF = CACurrentMediaTime();
+    // several hooks report the same touch event: ignore the repeats (they doubled the work and made the pull lag)
+    if (fabs(y - _lastFeedY) < 0.5 && nowF - _lastFeedT < 0.012 && follow == _lastFeedFollow) return;
+    _lastFeedY = y; _lastFeedT = nowF; _lastFeedFollow = follow;
+    _ext = y; _extT = nowF;
     [self kick:cv];
     // stock behaviour: pulling down moves the whole Control Center down with the finger (rubber band). The tweak locks the native scroll, so the
     // grid stayed put: follow the finger here, damped, and spring back when the gesture ends (see tick:)
     if (follow && y > 0.0) {   // only the dismissal pan of an OPEN CC (pull from the status bar); opening is moved by the stock transition
         _pulling = YES;
-        _pullShift = 0.5 * y / (1.0 + y / 450.0);
+        CGFloat newShift = 0.5 * y / (1.0 + y / 450.0);
+        if (_pulling && fabs(newShift - _pullShift) < 0.4) return;
+        _pullShift = newShift;
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         [cv.layer removeAnimationForKey:@"pacPullBack"];
@@ -531,7 +542,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
 }
 - (void)applyTo:(UIView *)cv {
     BOOL off = (_p < 0.0005);
-    if (!off && fabs(_p - _applied) < 0.002 && _dir == _appliedDir) return;
+    if (!off && fabs(_p - _applied) < 0.004 && _dir == _appliedDir) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (off) {
@@ -553,31 +564,46 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     }
     _applied = _p; _appliedDir = _dir;
     CGFloat sy = 1.0 + kStretchUp * _p, sx = 1.0 - kStretchIn * _p;
-    // same geometry as the old page stretch: the page grows lengthways as one block (modules and gaps), clamped to the page,
-    // tall cards (Connectivity / Music 4x7) get no cap, Connectivity narrows its inner boxes instead of the card
-    PACCClampStretch(cv, &sx, &sy);
-    CGFloat grow = sy - 1.0;
-    NSMutableDictionary<NSNumber *, NSValue *> *ext = [NSMutableDictionary dictionary];
-    for (NSDictionary *d in _tiles) {
-        UIView *v = d[@"v"];
-        NSNumber *pg = @(PACCStretchPage(v));
-        CGFloat t = v.center.y - CGRectGetHeight(v.bounds) * 0.5, b = v.center.y + CGRectGetHeight(v.bounds) * 0.5;
-        CGPoint e = ext[pg] ? ext[pg].CGPointValue : CGPointMake(CGFLOAT_MAX, -CGFLOAT_MAX);
-        ext[pg] = [NSValue valueWithCGPoint:CGPointMake(MIN(e.x, t), MAX(e.y, b))];
-    }
-    for (NSDictionary *d in _tiles) {
-        UIView *v = d[@"v"];
-        CGPoint e = ext[@(PACCStretchPage(v))].CGPointValue;
-        // grows in the direction of the drag: pulling down keeps the page's top edge and grows it downward, dragging up keeps the bottom edge
-        CGFloat ref = (_dir >= 0.0) ? e.y : e.x;
-        CGFloat ty = (v.center.y - ref) * grow;
-        if (CGRectGetHeight(v.bounds) > 300.0) ty = 0.0;   // tall cards (Connectivity / Music 4x7) stretch symmetrically about their own centre
-        CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey);
-        if (PACCIsConn(v)) {
-            for (UIView *c in d[@"inner"]) PACCSqueezeSet(c.layer, CATransform3DMakeScale(ex, 1.0, 1.0));
-            ex = 1.0;
+    if (_usingExt) {
+        // CC pulled / closed from the status bar: every module squeezes on its own (row gaps stay), it grows from the edge away from the drag,
+        // tall cards (Connectivity / Music 4x7) grow symmetrically about their own centre. Connectivity narrows its inner boxes instead of the card.
+        sPACCRawSx = sx; sPACCRawSy = sy;
+        for (NSDictionary *d in _tiles) {
+            UIView *v = d[@"v"];
+            CGFloat h = CGRectGetHeight(v.bounds);
+            CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey);
+            CGFloat ty = (h > 300.0) ? 0.0 : (_dir >= 0.0 ? -1.0 : 1.0) * (ey - 1.0) * h * 0.5;
+            if (PACCIsConn(v)) {
+                for (UIView *c in d[@"inner"]) PACCSqueezeSet(c.layer, CATransform3DMakeScale(ex, 1.0, 1.0));
+                ex = 1.0;
+            }
+            PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, ty, 0)));
         }
-        PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, ty, 0)));
+    } else {
+        // page swipe / page icon tap: the page grows lengthways as one block (modules and gaps), clamped to the page
+        PACCClampStretch(cv, &sx, &sy);
+        CGFloat grow = sy - 1.0;
+        NSMutableDictionary<NSNumber *, NSValue *> *ext = [NSMutableDictionary dictionary];
+        for (NSDictionary *d in _tiles) {
+            UIView *v = d[@"v"];
+            NSNumber *pg = @(PACCStretchPage(v));
+            CGFloat t = v.center.y - CGRectGetHeight(v.bounds) * 0.5, b2 = v.center.y + CGRectGetHeight(v.bounds) * 0.5;
+            CGPoint e = ext[pg] ? ext[pg].CGPointValue : CGPointMake(CGFLOAT_MAX, -CGFLOAT_MAX);
+            ext[pg] = [NSValue valueWithCGPoint:CGPointMake(MIN(e.x, t), MAX(e.y, b2))];
+        }
+        for (NSDictionary *d in _tiles) {
+            UIView *v = d[@"v"];
+            CGPoint e = ext[@(PACCStretchPage(v))].CGPointValue;
+            CGFloat ref = (_dir >= 0.0) ? e.y : e.x;
+            CGFloat ty = (v.center.y - ref) * grow;
+            if (CGRectGetHeight(v.bounds) > 300.0) ty = 0.0;
+            CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey);
+            if (PACCIsConn(v)) {
+                for (UIView *c in d[@"inner"]) PACCSqueezeSet(c.layer, CATransform3DMakeScale(ex, 1.0, 1.0));
+                ex = 1.0;
+            }
+            PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, ty, 0)));
+        }
     }
     [CATransaction commit];
 }
@@ -625,7 +651,8 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
         BOOL nearly = (total < 1.0) || (cpl && _relArmed && rem < total * 0.07);
         if (!_relArmed && cpl && fabs(cpl.sublayerTransform.m42 - _relFrom) > 2.0) _relArmed = YES;   // the slide has started
         if (nearly || (now - _relT) > 0.45) { _releasing = NO; _postRelease = YES; _softReturn = YES; _target = 0.0; _moving = NO; _idle = kIdleFramesToReturn; goal = 0.0; }
-        else { goal = _relHold; _idle = 0; }
+        else if (!_relNatural) { goal = _relHold; _idle = 0; }
+        else _idle = 0;
     }
     if (_dbg < 3 || (_dbg < 14 && step60 > 1.0)) { _dbg++; PACCSizeLog([NSString stringWithFormat:@"squeeze tick sig %.1f step60 %.1f target %.2f p %.2f", sig, step60, _target, _p]); }
     if (_force > 0.0 && now < _forceUntil) goal = MAX(goal, _force);
@@ -642,6 +669,11 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
 @end
 
 static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; }
+static void PACCSqueezeTapSlide(UIView *cv) {
+    CALayer *pl = (CALayer *)cv.layer.presentationLayer;
+    CGFloat from = pl ? pl.sublayerTransform.m42 : cv.layer.sublayerTransform.m42;
+    [[PACCSqueezeDriver shared] tapKick:cv from:from to:cv.layer.sublayerTransform.m42];
+}
 static void PACCSqueezeReleaseTo(UIView *cv, CGFloat from, CGFloat to) { [[PACCSqueezeDriver shared] releaseKick:cv from:from to:to]; }
 void PACCSqueezeFeed(UIViewController *overlay, CGFloat y) {
     if (!overlay) return;
@@ -660,7 +692,7 @@ __attribute__((unused)) static void PACCSqueezePulse(UIView *cv, BOOL opening) {
 
 // tapping a page icon: same look as the swipe release (every module stretches on its own centre, held while sliding, then back to normal)
 static void PACCAddModuleTapSquash(UIView *cv, CGFloat amount) {
-    PACCSqueezeKick(cv); (void)amount; return;   // 0.8.160: replaced by the gesture-driven squeeze
+    PACCSqueezeTapSlide(cv); (void)amount; return;   // 0.8.160: replaced by the gesture-driven squeeze; lets go when the slide is nearly there
     CGFloat sy = 1.0 + amount, sx = 1.0 - amount * 0.4;   // same ratio as the swipe stretch
     PACCClampStretch(cv, &sx, &sy);
     NSDictionary<NSNumber *, NSNumber *> *midY = PACCStretchShifts(cv, sy);
