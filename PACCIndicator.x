@@ -399,7 +399,8 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
     BOOL _logged;
     NSInteger _dbg;
     NSArray<NSDictionary *> *_tiles;   // {v, leaves} cached while a squeeze is on
-    CGFloat _applied;
+    CGFloat _applied, _dir, _appliedDir, _pullShift;
+    BOOL _pulling;
 }
 + (instancetype)shared;
 - (void)kick:(UIView *)cv;
@@ -423,7 +424,7 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
     _haveSig = NO; _moving = NO; _lastT = 0.0;
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-    _logged = NO; _dbg = 0;
+    _logged = NO; _dbg = 0; _dir = 1.0; _appliedDir = 1.0;
     PACCSizeLog([NSString stringWithFormat:@"squeeze start window %d subviews %lu", cv.window ? 1 : 0, (unsigned long)cv.subviews.count]);
 }
 // open / close of Control Center on every device (also home-button iPhones, where the grid may not move on screen): the squeeze is timed instead of
@@ -440,6 +441,33 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
 - (void)feed:(CGFloat)y cv:(UIView *)cv {
     _ext = y; _extT = CACurrentMediaTime();
     [self kick:cv];
+    // stock behaviour: pulling down moves the whole Control Center down with the finger (rubber band). The tweak locks the native scroll, so the
+    // grid stayed put: follow the finger here, damped, and spring back when the gesture ends (see tick:)
+    if (y > 0.0) {
+        _pulling = YES;
+        _pullShift = 0.5 * y / (1.0 + y / 450.0);
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        [cv.layer removeAnimationForKey:@"pacPullBack"];
+        cv.layer.transform = CATransform3DMakeTranslation(0, _pullShift, 0);
+        [CATransaction commit];
+    }
+}
+- (void)endPull:(UIView *)cv {
+    if (!_pulling) return;
+    _pulling = NO;
+    CALayer *pl = (CALayer *)cv.layer.presentationLayer ?: cv.layer;
+    CGFloat from = pl.transform.m42;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    cv.layer.transform = CATransform3DIdentity;
+    [CATransaction commit];
+    CASpringAnimation *a = [CASpringAnimation animationWithKeyPath:@"transform.translation.y"];
+    a.fromValue = @(from); a.toValue = @0.0;
+    a.mass = 1.0; a.stiffness = 170.0; a.damping = 20.0;
+    a.duration = a.settlingDuration;
+    [cv.layer addAnimation:a forKey:@"pacPullBack"];
+    _pullShift = 0.0;
 }
 - (void)stop {
     PACCSizeLog(@"squeeze stop");
@@ -496,7 +524,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
 }
 - (void)applyTo:(UIView *)cv {
     BOOL off = (_p < 0.0005);
-    if (!off && fabs(_p - _applied) < 0.002) return;
+    if (!off && fabs(_p - _applied) < 0.002 && _dir == _appliedDir) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (off) {
@@ -518,12 +546,14 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
         }
         _tiles = t;
     }
-    _applied = _p;
+    _applied = _p; _appliedDir = _dir;
     CGFloat sy = 1.0 + kStretchUp * _p, sx = 1.0 - kStretchIn * _p;
     CATransform3D counter = CATransform3DMakeScale(1.0 / sx, 1.0 / sy, 1.0);
     for (NSDictionary *d in _tiles) {
         UIView *v = d[@"v"];
-        PACCSqueezeSet(v.layer, CATransform3DMakeScale(sx, sy, 1.0));   // about the tile centre: grows up AND down (no upward shift)
+        // grows in the direction of the drag: pulling down keeps the tile's top edge and grows it downward, dragging up keeps the bottom edge
+        CGFloat h = CGRectGetHeight(v.bounds);
+        PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(sx, sy, 1.0), CATransform3DMakeTranslation(0, _dir * (sy - 1.0) * h * 0.5, 0)));
         for (UIView *l in d[@"leaves"]) PACCSqueezeSet(l.layer, counter);
     }
     [CATransaction commit];
@@ -532,7 +562,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     UIView *cv = _cv;
     if (cv && !cv.window && gEnabled && !gEditModeActive && ++_noWin < 40) return;   // opening: the grid may not be in the window yet
     if (!cv || !cv.window || !gEnabled || gEditModeActive) {
-        if (cv) { _p = 0.0; [self applyTo:cv]; }
+        if (cv) { _p = 0.0; [self applyTo:cv]; if (_pulling) [self endPull:cv]; }
         [self stop];
         return;
     }
@@ -543,6 +573,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     CGFloat sig;
     BOOL ext = (now - _extT) < 0.12;
     if (ext) sig = _ext; else sig = [self signalFor:cv];
+    if (_pulling && !ext) [self endPull:cv];
     if (ext != _usingExt) { _usingExt = ext; _haveSig = NO; }   // the two signals live in different coordinates: restart the distance
     if (!_haveSig) { _lastSig = sig; _anchor = sig; _haveSig = YES; }
     CGFloat prev = _lastSig;
@@ -552,6 +583,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
         if (!_moving) { _moving = YES; _anchor = prev; }
         _idle = 0;
         _target = MIN(1.0, fabs(sig - _anchor) / kStretchRange);
+        if (fabs(sig - _anchor) > 2.0) _dir = (sig >= _anchor) ? 1.0 : -1.0;   // screen y grows downward
     } else {
         _idle++;
         if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
@@ -566,7 +598,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     // wait the idle frames, or the link dies on its first tick (every pan event restarted it)
     NSInteger ps = PACCPresentationStateExt();
     // CC is being pulled / closed (state 2/3): stay alive while the finger holds still
-    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn && ps != 2 && ps != 3 && now >= _aliveUntil) { _p = 0.0; [self applyTo:cv]; [self stop]; }
+    if (_p < 0.002 && goal == 0.0 && !_moving && _idle >= kIdleFramesToReturn && ps != 2 && ps != 3 && now >= _aliveUntil && !_pulling) { _p = 0.0; [self applyTo:cv]; [self stop]; }
 }
 @end
 
