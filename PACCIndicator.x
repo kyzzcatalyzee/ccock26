@@ -402,7 +402,7 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
     CGFloat _applied, _dir, _appliedDir, _pullShift;
     BOOL _pulling, _releasing, _softReturn;
     CGFloat _relHold;
-    BOOL _relArmed;
+    BOOL _relArmed, _postRelease;
     CGFloat _relFrom, _relTo;
     CFTimeInterval _relT;
 }
@@ -421,7 +421,7 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
     return d;
 }
 // the page slide after a release: the squeeze follows the slide's SPEED, so it fades smoothly and is gone exactly when the page arrives
-- (void)releaseKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to { _relFrom = from; _relTo = to; _releasing = YES; _softReturn = NO; _relArmed = NO; _relT = CACurrentMediaTime(); _relHold = MAX(_p, _target); [self kick:cv]; }
+- (void)releaseKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to { _relFrom = from; _relTo = to; _releasing = YES; _softReturn = NO; _postRelease = NO; _relArmed = NO; _relT = CACurrentMediaTime(); _relHold = MAX(_p, _target); [self kick:cv]; }
 - (void)kick:(UIView *)cv {
     if (!cv) return;
     _cv = cv;
@@ -602,7 +602,12 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     CGFloat prev = _lastSig;
     _lastSig = sig;
     CGFloat step60 = fabs(sig - prev) / (dt * 60.0);   // movement per 60 Hz frame
-    if (step60 > kDragJitter) {
+    if (_postRelease) {
+        // the slide is still finishing after the squeeze was let go: do not squeeze again from its remaining motion
+        if (step60 > kDragJitter) _idle = 0; else _idle++;
+        _target = 0.0; _moving = NO;
+        if (_idle >= kIdleFramesToReturn) _postRelease = NO;
+    } else if (step60 > kDragJitter) {
         if (!_moving) { _moving = YES; _anchor = prev; }
         _idle = 0;
         _target = MIN(1.0, fabs(sig - _anchor) / kStretchRange);
@@ -619,7 +624,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
         CGFloat total = fabs(_relTo - _relFrom), rem = cpl ? fabs(cpl.sublayerTransform.m42 - _relTo) : 0.0;
         BOOL nearly = (total < 1.0) || (cpl && _relArmed && rem < total * 0.25);
         if (!_relArmed && cpl && fabs(cpl.sublayerTransform.m42 - _relFrom) > 2.0) _relArmed = YES;   // the slide has started
-        if (nearly || (now - _relT) > 0.45) { _releasing = NO; _softReturn = YES; _target = 0.0; _moving = NO; _idle = kIdleFramesToReturn; goal = 0.0; }
+        if (nearly || (now - _relT) > 0.45) { _releasing = NO; _postRelease = YES; _softReturn = YES; _target = 0.0; _moving = NO; _idle = kIdleFramesToReturn; goal = 0.0; }
         else { goal = _relHold; _idle = 0; }
     }
     if (_dbg < 3 || (_dbg < 14 && step60 > 1.0)) { _dbg++; PACCSizeLog([NSString stringWithFormat:@"squeeze tick sig %.1f step60 %.1f target %.2f p %.2f", sig, step60, _target, _p]); }
