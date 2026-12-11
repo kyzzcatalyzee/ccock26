@@ -1408,7 +1408,6 @@ static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h) {
     if (PACCLIQIsActive()) {
         CGFloat mn = MIN(widthPt, heightPt), mx = MAX(widthPt, heightPt);
         (void)mx;
-        if (w == 2 && h == 2) return 28.0;   // every 2x2 module
         return MIN(floor(kPACCell * 0.5), floor(mn * 0.5));
     }
 
@@ -1914,20 +1913,6 @@ static void PACApplyRadiusToModule(UIViewController *m) {
 
     if (PACCLIQIsActive()) {
         if (objc_getAssociatedObject(m.view, kPACLastRadiusKey)) PACRestoreModuleRadius(m);
-        // 0.8.160: 2x2 gets 28 right away (the sweep only reached it ~0.5 s later, so the first frames kept the system radius and then snapped)
-        if (!PACModuleIsExpanded(m)) {
-            NSUInteger lw = 1, lh = 1;
-            PACEffectiveSize(mid, &lw, &lh);
-            if (lw == 2 && lh == 2) {
-                PACRunMaybeWithoutAnimation(^{
-                    UIView *anc = PACCModuleAncestor(m.view);
-                    for (UIView *v in @[m.view, anc ?: (UIView *)NSNull.null, PACModuleButtonView(m.view) ?: (UIView *)NSNull.null]) {
-                        if (![v isKindOfClass:UIView.class]) continue;
-                        PACSetRadius(v.layer, 28.0, NO);
-                    }
-                });
-            }
-        }
         return;
     }
 
@@ -6863,8 +6848,6 @@ static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback) {
     for (UIView *a = host; a; a = a.superview) {
         if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
             if (a.layer.cornerRadius > 1.0) r = a.layer.cornerRadius;
-            // 0.8.160: the container still carries the system radius (~32) on 2x2; the glass and its specular must use 28
-            if (PACCLIQIsActive() && fabs(a.bounds.size.width - a.bounds.size.height) <= 3.0 && MIN(a.bounds.size.width, a.bounds.size.height) > 120.0 && MIN(a.bounds.size.width, a.bounds.size.height) < 190.0) r = 28.0;
             break;
         }
     }
@@ -6877,12 +6860,6 @@ static void PACSyncClipRadii(UIView *mod) {
     if (R < 1.0) return;
     CGSize ms = mod.bounds.size;
     if (ms.width < 30.0 || ms.height < 30.0) return;
-    // 0.8.160: 2x2 container: force 28 on the container itself and on everything synced to it (the system leaves ~32 here)
-    if (fabs(ms.width - ms.height) <= 3.0 && MIN(ms.width, ms.height) > 120.0 && MIN(ms.width, ms.height) < 190.0 && fabs(R - 28.0) > 0.5) {
-        R = 28.0;
-        mod.layer.cornerRadius = R;
-        mod.layer.cornerCurve = kCACornerCurveContinuous;
-    }
     NSMutableArray<UIView *> *q = [NSMutableArray arrayWithArray:mod.subviews];
     NSUInteger seen = 0;
     while (q.count && seen++ < 150) {
@@ -7246,9 +7223,9 @@ static void PACRefreshPresentationImpl(UIViewController *m, UIViewController *ov
         subLabel.textColor = isSel ? [UIColor colorWithWhite:0 alpha:0.5] : [UIColor colorWithWhite:1 alpha:0.6];
         subLabel.hidden = !hasState;
     } else {
-        titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+        titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];   // same size as the Connectivity 4x7 box titles
         titleLabel.textColor = (isSel && stateful) ? UIColor.blackColor : UIColor.whiteColor;   // on: the button turns white, so the text goes black
-        subLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+        subLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
         subLabel.text = isOrient ? (isSel ? @"Locked" : @"Unlocked") : (isSel ? @"On" : @"Off");
         subLabel.textColor = isSel ? [UIColor colorWithWhite:0 alpha:0.5] : [UIColor colorWithWhite:1 alpha:0.6];
         subLabel.hidden = !(showState && curW > 1 && curH > 1);   // 2x2: On / Off line under the name like the 2x1 (not for Screen Recording)
@@ -7290,7 +7267,7 @@ static void PACRefreshPresentationImpl(UIViewController *m, UIViewController *ov
 
     CGFloat W = CGRectGetWidth(pres.bounds);
     CGFloat H = CGRectGetHeight(pres.bounds);
-    CGFloat lineHeight = wideRow ? ceil(titleLabel.font.lineHeight) : 14.3333;
+    CGFloat lineHeight = ceil(titleLabel.font.lineHeight);
     CGFloat textW;
     CGFloat textX;
     if (curW > 1 && curH == 1) {
