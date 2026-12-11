@@ -1166,6 +1166,20 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     (void)collection; (void)module;
 }
 
+// 0.8.160: the finger-driven pull / dismissal of Control Center feeds the squeeze (like the reference: it follows the gesture updates)
+- (void)beginPresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
+    %orig;
+    if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
+}
+- (void)updatePresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
+    %orig;
+    if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
+}
+- (void)_handleDismissalPanGestureRecognizer:(UIPanGestureRecognizer *)g {
+    %orig;
+    if (gEnabled && !gEditModeActive && [g isKindOfClass:UIPanGestureRecognizer.class]) PACCSqueezeFeed((UIViewController *)(id)self, [g translationInView:g.view].y);
+}
+
 - (void)setPresentationState:(NSInteger)state {
     %orig;
     UIViewController *overlay = (UIViewController *)(id)self;

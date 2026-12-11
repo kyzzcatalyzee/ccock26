@@ -391,7 +391,9 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
     CGFloat _p, _target, _lastSig, _anchor;
     BOOL _haveSig, _moving;
     NSInteger _idle;
-    CFTimeInterval _lastT, _forceUntil, _aliveUntil;
+    CFTimeInterval _lastT, _forceUntil, _aliveUntil, _extT;
+    CGFloat _ext;
+    BOOL _usingExt;
     CGFloat _force;
     NSInteger _noWin;
     BOOL _logged;
@@ -403,6 +405,7 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
 - (void)kick:(UIView *)cv;
 - (void)pulse:(UIView *)cv opening:(BOOL)opening;
 - (void)kickLong:(UIView *)cv;
+- (void)feed:(CGFloat)y cv:(UIView *)cv;
 @end
 
 @implementation PACCSqueezeDriver
@@ -433,6 +436,11 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
 }
 // CC open / close: the stock animation starts a moment after the state change, so wait up to 1 s for it to begin moving
 - (void)kickLong:(UIView *)cv { [self kick:cv]; _aliveUntil = CACurrentMediaTime() + 1.0; }
+// finger position of the Control Center pull / dismissal gesture itself (hooked in tweak.xm): used instead of the measured grid movement while it is fresh
+- (void)feed:(CGFloat)y cv:(UIView *)cv {
+    _ext = y; _extT = CACurrentMediaTime();
+    [self kick:cv];
+}
 - (void)stop {
     PACCSizeLog(@"squeeze stop");
     [_link invalidate]; _link = nil; _p = 0.0; _target = 0.0; _haveSig = NO; _moving = NO;
@@ -532,7 +540,10 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     CFTimeInterval now = CACurrentMediaTime();
     CGFloat dt = _lastT > 0.0 ? MIN(0.05, MAX(0.001, now - _lastT)) : (1.0 / 60.0);
     _lastT = now;
-    CGFloat sig = [self signalFor:cv];
+    CGFloat sig;
+    BOOL ext = (now - _extT) < 0.12;
+    if (ext) sig = _ext; else sig = [self signalFor:cv];
+    if (ext != _usingExt) { _usingExt = ext; _haveSig = NO; }   // the two signals live in different coordinates: restart the distance
     if (!_haveSig) { _lastSig = sig; _anchor = sig; _haveSig = YES; }
     CGFloat prev = _lastSig;
     _lastSig = sig;
@@ -560,6 +571,11 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
 @end
 
 static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; }
+void PACCSqueezeFeed(UIViewController *overlay, CGFloat y) {
+    if (!overlay) return;
+    UIView *cv = ModuleCollection(overlay).view;
+    if (cv) [[PACCSqueezeDriver shared] feed:y cv:cv];
+}
 static void PACCSqueezeKickLong(UIView *cv) { [[PACCSqueezeDriver shared] kickLong:cv]; }
 __attribute__((unused)) static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
 
