@@ -619,10 +619,10 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     CGFloat goal = _target;
     if (_releasing) {
         // after a release the squeeze is held while the page slides and only lets go when the slide is about to arrive
-        // let go when the slide has covered ~75% of its way (direction independent: up or down); timeout as a safety net
+        // let go when the slide has covered ~90% of its way (direction independent: up or down); timeout as a safety net
         CALayer *cpl = (CALayer *)cv.layer.presentationLayer;
         CGFloat total = fabs(_relTo - _relFrom), rem = cpl ? fabs(cpl.sublayerTransform.m42 - _relTo) : 0.0;
-        BOOL nearly = (total < 1.0) || (cpl && _relArmed && rem < total * 0.25);
+        BOOL nearly = (total < 1.0) || (cpl && _relArmed && rem < total * 0.10);
         if (!_relArmed && cpl && fabs(cpl.sublayerTransform.m42 - _relFrom) > 2.0) _relArmed = YES;   // the slide has started
         if (nearly || (now - _relT) > 0.45) { _releasing = NO; _postRelease = YES; _softReturn = YES; _target = 0.0; _moving = NO; _idle = kIdleFramesToReturn; goal = 0.0; }
         else { goal = _relHold; _idle = 0; }
