@@ -443,7 +443,7 @@ static const CGFloat kReturnTau = 0.18 / 1.1;
     [self kick:cv];
     // stock behaviour: pulling down moves the whole Control Center down with the finger (rubber band). The tweak locks the native scroll, so the
     // grid stayed put: follow the finger here, damped, and spring back when the gesture ends (see tick:)
-    if (y > 0.0) {
+    if (NO && y > 0.0) {   // disabled: the open-CC pull is moved by the stock transition itself; the pull-down on an OPEN CC is handled in swipePan
         _pulling = YES;
         _pullShift = 0.5 * y / (1.0 + y / 450.0);
         [CATransaction begin];
@@ -947,8 +947,9 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CGFloat rest = -(CGFloat)self.dragStartPage * span;
     CGFloat y = rest + ty;
     CGFloat top = 0.0, bottom = -(CGFloat)maxPage * span;
-    if (y > top) y = top + (y - top) * 0.15;
-    else if (y < bottom) y = bottom + (y - bottom) * 0.15;
+    // 0.8.160: stock-like rubber band when the grid is pulled past the first / last page: it follows the finger (damped) instead of barely moving
+    if (y > top) { CGFloat d = y - top; y = top + 0.5 * d / (1.0 + d / 450.0); }
+    else if (y < bottom) { CGFloat d = bottom - y; y = bottom - 0.5 * d / (1.0 + d / 450.0); }
 
     if (g.state == UIGestureRecognizerStateBegan || g.state == UIGestureRecognizerStateChanged) {
         for (UIView *sv in PACCOverlayScrollers(self.overlay)) {
