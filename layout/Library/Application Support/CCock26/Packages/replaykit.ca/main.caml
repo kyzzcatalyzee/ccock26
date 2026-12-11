@@ -4,10 +4,10 @@
   <CALayer allowsEdgeAntialiasing="1" allowsGroupOpacity="1" bounds="0 0 48 48" contentsFormat="RGBA8" hidden="0" name="replaykit" position="24 24">
     <backgroundColor opacity="0" value="0.9797 0.06809 0.3118"/>
     <sublayers>
-      <CALayer id="#8" allowsEdgeAntialiasing="1" allowsGroupOpacity="1" borderColor="1 1 1" borderWidth="4.5" bounds="0 0 33 33" contentsFormat="RGBA8" cornerRadius="16.5" name="ring" opacity="1" position="24 24">
+      <CALayer id="#8" allowsEdgeAntialiasing="1" allowsGroupOpacity="1" borderColor="1 1 1" borderWidth="3.5" bounds="0 0 33 33" contentsFormat="RGBA8" cornerRadius="16.5" name="ring" opacity="1" position="24 24">
 	<backgroundColor opacity="0" value="1.09 -0.0158 -0.01812"/>
       </CALayer>
-      <CALayer id="#1" allowsEdgeAntialiasing="1" allowsGroupOpacity="1" backgroundColor="1 1 1" bounds="0 0 15 15" contentsFormat="RGBA8" cornerRadius="7.5" hidden="0" name="rec" opacity="1" position="24 24" transform="">
+      <CALayer id="#1" allowsEdgeAntialiasing="1" allowsGroupOpacity="1" backgroundColor="1 1 1" bounds="0 0 14 14" contentsFormat="RGBA8" cornerRadius="7" hidden="0" name="rec" opacity="1" position="24 24" transform="">
 	<borderColor opacity="0" value="1 0.2186 0.1492"/>
       </CALayer>
       <CATransformLayer id="#3" allowsEdgeAntialiasing="1" allowsGroupOpacity="1" bounds="0 0 9.475390814245 14.091845984571" contentsFormat="RGBA8" name="3" opacity="1" position="24.055957032368 23.913999557495" transform="scale(0.9, 0.9, 1)">
@@ -80,6 +80,9 @@
 	  </LKStateSetValue>
 	  <LKStateSetValue targetId="#8" keyPath="borderColor">
 	    <value type="CGColor" value="1.001 8.751e-4 -0.01696"/>
+	  </LKStateSetValue>
+	  <LKStateSetValue targetId="#8" keyPath="opacity">
+	    <value type="real" value="0.6"/>
 	  </LKStateSetValue>
 	  <LKStateSetValue targetId="#1" keyPath="opacity">
 	    <value type="integer" value="1"/>
