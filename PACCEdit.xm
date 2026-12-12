@@ -6959,6 +6959,8 @@ static void PACSyncClipRadii(UIView *mod) {
             [CATransaction begin]; [CATransaction setDisableActions:YES];
             mod.layer.cornerRadius = rc;
             [CATransaction commit];
+            static int gSetLogs = 0;
+            if (gSetLogs++ < 10) PACCSizeLog([NSString stringWithFormat:@"r2x2set container wanted %.1f, read back %.1f", rc, mod.layer.cornerRadius]);
         }
     }
     { CGFloat r2 = 0.0; if (PACCLayerIn2x2Module(mod.layer, &r2) && fabs(mod.layer.cornerRadius - r2) > 0.5) mod.layer.cornerRadius = r2; }

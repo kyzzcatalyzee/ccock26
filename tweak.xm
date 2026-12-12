@@ -49,7 +49,19 @@ BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
 %hook CALayer
 - (void)setCornerRadius:(CGFloat)radius {
     CGFloat r2 = 0.0;
-    if (radius > 12.0 && PACCLayerIn2x2Module((CALayer *)self, &r2)) radius = r2;
+    BOOL in2 = (radius > 12.0 && PACCLayerIn2x2Module((CALayer *)self, &r2));
+    // DIAGNOSTIC: who writes into the 2x2 container layer (first 12 writes): wanted value, and the caller
+    static int gContWrites = 0;
+    if (gContWrites < 12 && [NSStringFromClass([(id)self.delegate class]) isEqualToString:@"CCUIContentModuleContainerView"]) {
+        CGSize bs = self.bounds.size;
+        if (fabs(bs.width - bs.height) <= 3.0 && bs.width > 120.0 && bs.width < 190.0) {
+            gContWrites++;
+            NSArray *cs = [NSThread callStackSymbols];
+            PACCSizeLog([NSString stringWithFormat:@"r2x2write container radius %.1f in2=%d -> %.1f | %@ | %@", radius, (int)in2, in2 ? r2 : radius,
+                         cs.count > 2 ? cs[2] : @"-", cs.count > 3 ? cs[3] : @"-"]);
+        }
+    }
+    if (in2) radius = r2;
     %orig(radius);
 }
 - (void)setBounds:(CGRect)bounds {
