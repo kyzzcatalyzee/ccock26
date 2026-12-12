@@ -8108,7 +8108,18 @@ static void PACLPackPage(NSArray<NSDictionary *> *itemsIn, NSUInteger yoff, NSMu
 
 - (void)addAnimation:(CAAnimation *)anim forKey:(NSString *)key {
     if (gEditModeActive && PACShouldBlockGlyphAnimation((CALayer *)self, anim)) return;
-    %orig;
+    // 0.8.160: the stock open animation animates cornerRadius with explicit values: rewrite them for 2x2 (see PACCLayerIn2x2Module)
+    if (gEnabled && [anim isKindOfClass:CABasicAnimation.class] && [((CABasicAnimation *)anim).keyPath isEqualToString:@"cornerRadius"]) {
+        CGFloat r2 = 0.0;
+        if (PACCLayerIn2x2Module((CALayer *)self, &r2)) {
+            CABasicAnimation *fixed = [(CABasicAnimation *)anim copy];
+            if (fixed.fromValue) fixed.fromValue = @(r2);
+            if (fixed.toValue) fixed.toValue = @(r2);
+            if (fixed.byValue) fixed.byValue = nil;
+            anim = fixed;
+        }
+    }
+    %orig(anim, key);
     if (!gEditModeActive && gEnabled && gPACClones.count) PACCMirrorNativeAnimation((CALayer *)self, anim, key);
 }
 

@@ -18,6 +18,7 @@
 @property (nonatomic, weak) UIView *savedCollectionView;
 @property (nonatomic, assign) CGRect restHostFrame;
 @property (nonatomic, assign) NSUInteger animationToken;
+@property (nonatomic, assign) NSUInteger holdToken;
 @property (nonatomic, strong) UIPanGestureRecognizer *panRecognizer;
 @property (nonatomic, assign) CATransform3D baseCollectionSublayerTransform;
 @property (nonatomic, assign) BOOL suspendedForLandscape;
@@ -1180,6 +1181,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         objc_setAssociatedObject(button, @selector(tapped:), @(page), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [button addTarget:self action:@selector(buttonTouchDown:) forControlEvents:UIControlEventTouchDown];
         [button addTarget:self action:@selector(buttonTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [button addTarget:self action:@selector(buttonReleased:) forControlEvents:UIControlEventTouchUpOutside | UIControlEventTouchCancel];
         [self addSubview:button];
     }
     [self layoutButtons];
@@ -1277,9 +1279,20 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     CATransform3D target = PACCScrubTarget(collection.view, self.baseCollectionSublayerTransform, pageOffset);
 
+    CALayer *presL = (CALayer *)collection.view.layer.presentationLayer;
+    CGFloat fromM42 = presL ? presL.sublayerTransform.m42 : collection.view.layer.sublayerTransform.m42;
+    CGFloat modelM42 = collection.view.layer.sublayerTransform.m42;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     collection.view.layer.sublayerTransform = target;
+    if (self.scrubbingActive && fabs(modelM42 - target.m42) > 0.5) {
+        // page held with the icon: the page slides to the new position instead of appearing at once
+        CASpringAnimation *sl = [CASpringAnimation animationWithKeyPath:@"sublayerTransform.translation.y"];
+        sl.fromValue = @(fromM42); sl.toValue = @(target.m42);
+        sl.mass = 1.0; sl.stiffness = 260.0; sl.damping = 30.0; sl.initialVelocity = 0.0;
+        sl.duration = sl.settlingDuration;
+        [collection.view.layer addAnimation:sl forKey:@"PAnimScrubSlide"];
+    }
     if (self.scrubbingActive) {
         collection.view.layer.transform = CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0);
         collection.view.alpha = self.heldAlphaFactor;
@@ -1398,6 +1411,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CGFloat entrance = self.interactiveBeganTime > 0.0
         ? MIN(1.0, MAX(0.0, (CACurrentMediaTime() - self.interactiveBeganTime) / 0.26)) : 1.0;
     entrance = entrance * entrance * entrance * (entrance * (entrance * 6.0 - 15.0) + 10.0);
+    // holding the page icon: the grid shrinks to 0.70 (and dims to 0.70) and springs back to full size 1.0 when the icon is released
     self.heldScale = 1.0 - 0.30 * entrance;
     self.heldAlphaFactor = 1.0 - 0.30 * entrance;
 
@@ -1475,25 +1489,19 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     PACCAddSmoothSlide(collection.view.layer, fromSub, toSub, @"PAnimPageSlide");
     PACCLogSlide(collection.view, @"scrub", fromSub, toSub);
 
+    // ending a hold: the slide, the spring from the held size back to 1.0 and the fade back to full opacity (no squeeze, no cascade)
+    (void)cascadeFrom;
     CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
     PACCClearModuleBounce(collection.view);
-    if (fabs(heldX - 1.0) < 0.004 && fabs(heldY - 1.0) < 0.004) {
-        // a plain tap on the page icon (nothing was held/dragged): same animation as the swipe
-        PACCAddModuleTapSquash(collection.view, 0.12);
-    } else {
-        // icon held and dragged: the old spring on the whole view
-        PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
-    }
-
+    [collection.view.layer removeAnimationForKey:@"PAnimScrubSlide"];
+    PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
     CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
     fade.fromValue = @(fromAlpha);
     fade.toValue = @1.0;
     fade.duration = 0.30;
     fade.timingFunction = curve;
     [collection.view.layer addAnimation:fade forKey:@"PAnimScrubOpacity"];
-
-    PACCAddCascade(collection.view, cascadeFrom, (NSInteger)target);
     [PACC.shared layoutPageIndicatorForOverlay:self.overlay];
 
     NSUInteger token = ++self.animationToken;
@@ -1544,6 +1552,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     progress = MIN(maxProgress + 0.9, MAX(-0.9, progress));
 
     if (gesture.state == UIGestureRecognizerStateBegan) {
+        self.holdToken++;
         self.dragging = YES;
         self.dragStartPage = self.currentPage;
         if (!self.transitionActive) {
@@ -1571,8 +1580,21 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     }
 }
 
+// 0.8.160: a quick tap must stay a tap (it used to enter the "held" mode on touch-down, so the icon looked stuck): the hold mode only starts
+// when the finger stays on the icon for a moment
 - (void)buttonTouchDown:(UIButton *)sender {
     if (!gExperimentalPagingEnabled) return;
+    if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
+    NSUInteger tok = ++self.holdToken;
+    __weak CCAPageIndicator *weakSelf = self;
+    __weak UIButton *weakBtn = sender;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.22 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        CCAPageIndicator *me = weakSelf; UIButton *btn = weakBtn;
+        if (!me || !btn || me.holdToken != tok || !btn.isTracking) return;
+        [me startHoldFromButton:btn];
+    });
+}
+- (void)startHoldFromButton:(UIButton *)sender {
     if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
     UIViewController *collection = ModuleCollection(self.overlay);
     if (!collection.view) return;
@@ -1592,8 +1614,14 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CGFloat touchY = ((CGFloat)targetPage + 0.5) * 58.0;
     [self updateInteractiveTransitionWithProgress:(CGFloat)targetPage touchY:touchY];
 }
+// the finger left the icon (or the touch was cancelled): end a hold that already started
+- (void)buttonReleased:(UIButton *)sender {
+    self.holdToken++;
+    if (self.transitionActive && self.scrubbingActive && !self.dragging) [self finishInteractiveTransitionWithTargetPage:self.currentPage];
+}
 
 - (void)buttonTapped:(UIButton *)sender {
+    self.holdToken++;
     if (!self.overlay || !gPagingEnabled) return;
     if (self.dragging) return;
 

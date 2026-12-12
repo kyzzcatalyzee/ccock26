@@ -13,7 +13,40 @@ extern void PACCFocusExpandedChanged(UIViewController *vc, BOOL ex);
 
 BOOL gPagerScrubbing = NO;
 
+// 0.8.160: 2x2 module radius, done the way the reference (Controlcenter26) does it: the radius is replaced at the moment it is WRITTEN
+// (setCornerRadius:, the stock open animation of cornerRadius, and when a layer gets its size), so the stock radius never shows or snaps.
+// Change the 2x2 radius here.
+static const CGFloat kPACC2x2Radius = 28.0;
+BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
+    CGSize sz = layer.bounds.size;
+    CGFloat m = MIN(sz.width, sz.height);
+    if (fabs(sz.width - sz.height) > 3.0 || m <= 120.0 || m >= 190.0) return NO;
+    if (!gEnabled || !PACCLIQIsActive()) return NO;
+    id d = layer.delegate;
+    if (![d isKindOfClass:UIView.class]) d = layer.superlayer.delegate;
+    UIView *v = [d isKindOfClass:UIView.class] ? (UIView *)d : nil;
+    int guard = 0;
+    while (v && guard++ < 7) {
+        if ([NSStringFromClass(v.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
+            if (outRadius) *outRadius = kPACC2x2Radius;
+            return YES;
+        }
+        v = v.superview;
+    }
+    return NO;
+}
+
 %hook CALayer
+- (void)setCornerRadius:(CGFloat)radius {
+    CGFloat r2 = 0.0;
+    if (radius > 12.0 && PACCLayerIn2x2Module((CALayer *)self, &r2)) radius = r2;
+    %orig(radius);
+}
+- (void)setBounds:(CGRect)bounds {
+    %orig(bounds);
+    CGFloat r2 = 0.0;
+    if (self.cornerRadius > 12.0 && fabs(self.cornerRadius - kPACC2x2Radius) > 0.5 && PACCLayerIn2x2Module((CALayer *)self, &r2)) self.cornerRadius = r2;
+}
 - (CGFloat)cornerRadius {
     CGFloat radius = %orig;
     if ([self.superlayer.delegate
