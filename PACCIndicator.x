@@ -1585,17 +1585,6 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 - (void)buttonTouchDown:(UIButton *)sender {
     if (!gExperimentalPagingEnabled) return;
     if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
-    NSUInteger tok = ++self.holdToken;
-    __weak CCAPageIndicator *weakSelf = self;
-    __weak UIButton *weakBtn = sender;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.22 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        CCAPageIndicator *me = weakSelf; UIButton *btn = weakBtn;
-        if (!me || !btn || me.holdToken != tok || !btn.isTracking) return;
-        [me startHoldFromButton:btn];
-    });
-}
-- (void)startHoldFromButton:(UIButton *)sender {
-    if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
     UIViewController *collection = ModuleCollection(self.overlay);
     if (!collection.view) return;
 
@@ -1614,14 +1603,8 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CGFloat touchY = ((CGFloat)targetPage + 0.5) * 58.0;
     [self updateInteractiveTransitionWithProgress:(CGFloat)targetPage touchY:touchY];
 }
-// the finger left the icon (or the touch was cancelled): end a hold that already started
-- (void)buttonReleased:(UIButton *)sender {
-    self.holdToken++;
-    if (self.transitionActive && self.scrubbingActive && !self.dragging) [self finishInteractiveTransitionWithTargetPage:self.currentPage];
-}
 
 - (void)buttonTapped:(UIButton *)sender {
-    self.holdToken++;
     if (!self.overlay || !gPagingEnabled) return;
     if (self.dragging) return;
 
