@@ -8,6 +8,7 @@
 extern "C" {
 #endif
 BOOL PACCLIQIsActive(void);
+BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius);   // defined in tweak.xm
 id PACCLIQBuildGlassFilter(void);
 #ifdef __cplusplus
 }
@@ -1413,6 +1414,10 @@ static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h) {
 
     return calculatedRadius(CGRectMake(0.0, 0.0, widthPt, heightPt), 22.0);
 }
+
+// 0.8.160: the radius PACCEdit gives a 2x2 module; tweak.xm uses it for the CALayer-level hook so every layer of the tile has the SAME radius
+extern "C" CGFloat PACC2x2Radius(void);
+extern "C" CGFloat PACC2x2Radius(void) { return PACRadiusForSize(2, 2); }
 
 static CGFloat PACRadiusForMid(NSString *mid, NSUInteger w, NSUInteger h) {
     if (w == 4 && h == 2 && PACCBigKind(mid) == 2) return 30.0;

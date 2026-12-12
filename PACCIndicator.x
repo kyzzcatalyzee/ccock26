@@ -1580,10 +1580,14 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     }
 }
 
-// 0.8.160: a quick tap must stay a tap (it used to enter the "held" mode on touch-down, so the icon looked stuck): the hold mode only starts
-// when the finger stays on the icon for a moment
+// 0.8.160: hold starts on touch-down again (as before)
 - (void)buttonTouchDown:(UIButton *)sender {
     if (!gExperimentalPagingEnabled) return;
+    if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
+    self.holdToken++;
+    [self startHoldFromButton:sender];
+}
+- (void)startHoldFromButton:(UIButton *)sender {
     if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
     UIViewController *collection = ModuleCollection(self.overlay);
     if (!collection.view) return;
@@ -1603,8 +1607,14 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CGFloat touchY = ((CGFloat)targetPage + 0.5) * 58.0;
     [self updateInteractiveTransitionWithProgress:(CGFloat)targetPage touchY:touchY];
 }
+// the finger left the icon (or the touch was cancelled): end a hold that already started
+- (void)buttonReleased:(UIButton *)sender {
+    self.holdToken++;
+    if (self.transitionActive && self.scrubbingActive && !self.dragging) [self finishInteractiveTransitionWithTargetPage:self.currentPage];
+}
 
 - (void)buttonTapped:(UIButton *)sender {
+    self.holdToken++;
     if (!self.overlay || !gPagingEnabled) return;
     if (self.dragging) return;
 
