@@ -6860,27 +6860,33 @@ static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback) {
     return MIN(r, MIN(host.bounds.size.width, host.bounds.size.height) * 0.5);
 }
 
-// 0.8.160 DIAGNOSTIC (2x2 radius mismatch): lists every layer inside a 2x2 module with its cornerRadius, at most once per 4 s, into ccock26-size.log
+// 0.8.160 DIAGNOSTIC (2x2 radius): for EVERY 2x2 module (each at most once per 3 s) logs only the layers whose radius is not the 2x2 radius, lines "r2x2bad"
+static const void *kPACDumpTKey = &kPACDumpTKey;
 static void PACDumpRadii2x2(UIView *mod) {
     CGSize ms = mod.bounds.size;
     if (fabs(ms.width - ms.height) > 3.0 || ms.width < 120.0 || ms.width > 190.0) return;
-    static CFTimeInterval lastT = 0;
     CFTimeInterval now = CACurrentMediaTime();
-    if (now - lastT < 4.0) return;
-    lastT = now;
-    PACCSizeLog([NSString stringWithFormat:@"r2x2 module %@ bounds=%.0fx%.0f R=%.1f mask=%d", NSStringFromClass(mod.class), ms.width, ms.height, mod.layer.cornerRadius, (int)mod.layer.masksToBounds]);
+    NSNumber *lt = objc_getAssociatedObject(mod, kPACDumpTKey);
+    if (lt && now - lt.doubleValue < 3.0) return;
+    objc_setAssociatedObject(mod, kPACDumpTKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    CGFloat want = 0.0; (void)PACCLayerIn2x2Module(mod.layer, &want);
+    NSMutableString *kids = [NSMutableString string];
     NSMutableArray *q = [NSMutableArray arrayWithObject:mod];
+    NSMutableArray<NSString *> *bad = [NSMutableArray array];
     NSUInteger seen = 0;
     while (q.count && seen++ < 120) {
         UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+        if (seen < 14) [kids appendFormat:@"%@ ", NSStringFromClass(v.class)];
         CALayer *l = v.layer;
-        PACCSizeLog([NSString stringWithFormat:@"r2x2 view %@ %.0fx%.0f R=%.1f mask=%d curve=%@ maskView=%@ sub=%lu", NSStringFromClass(v.class), v.bounds.size.width, v.bounds.size.height, l.cornerRadius, (int)l.masksToBounds, l.cornerCurve, v.maskView ? NSStringFromClass(v.maskView.class) : @"-", (unsigned long)l.sublayers.count]);
+        if (l.cornerRadius > 12.0 && fabs(l.cornerRadius - want) > 0.5) [bad addObject:[NSString stringWithFormat:@"view %@ %.0fx%.0f R=%.1f", NSStringFromClass(v.class), v.bounds.size.width, v.bounds.size.height, l.cornerRadius]];
         for (CALayer *sl in l.sublayers) {
             if (sl.delegate) continue;
-            PACCSizeLog([NSString stringWithFormat:@"r2x2   layer %@ %.0fx%.0f R=%.1f mask=%d curve=%@ maskLayer=%@", NSStringFromClass(sl.class), sl.bounds.size.width, sl.bounds.size.height, sl.cornerRadius, (int)sl.masksToBounds, sl.cornerCurve, sl.mask ? NSStringFromClass(sl.mask.class) : @"-"]);
+            if (sl.cornerRadius > 12.0 && fabs(sl.cornerRadius - want) > 0.5) [bad addObject:[NSString stringWithFormat:@"layer %@ %.0fx%.0f R=%.1f", NSStringFromClass(sl.class), sl.bounds.size.width, sl.bounds.size.height, sl.cornerRadius]];
         }
         [q addObjectsFromArray:v.subviews];
     }
+    if (bad.count) PACCSizeLog([NSString stringWithFormat:@"r2x2bad want=%.1f module R=%.1f kids: %@ || %@", want, mod.layer.cornerRadius, kids, [bad componentsJoinedByString:@" ; "]]);
+    else PACCSizeLog([NSString stringWithFormat:@"r2x2ok want=%.1f module R=%.1f kids: %@", want, mod.layer.cornerRadius, kids]);
 }
 
 // 0.8.160: every view that fills a module and clips must use the module's own radius, otherwise a bigger ancestor radius cuts the corners of the card.
