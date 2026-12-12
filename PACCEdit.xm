@@ -6946,6 +6946,21 @@ static void PACDumpRadii2x2(UIView *mod) {
 // 0.8.160: every view that fills a module and clips must use the module's own radius, otherwise a bigger ancestor radius cuts the corners of the card.
 static void PACSyncClipRadii(UIView *mod) {
     PACDumpRadii2x2(mod);
+    {   // the container of a 2x2 module has its own (outer) radius: the sweep puts it back whenever the stock (or a resize) wrote 38 again
+        CGFloat rc = 0.0;
+        BOOL gate = PACCLayerIn2x2Module(mod.layer, &rc);
+        static CFTimeInterval lastGateLog = 0;
+        CGSize gs = mod.bounds.size;
+        if (fabs(gs.width - gs.height) <= 3.0 && gs.width > 120.0 && gs.width < 190.0 && CACurrentMediaTime() - lastGateLog > 5.0) {
+            lastGateLog = CACurrentMediaTime();
+            PACCSizeLog([NSString stringWithFormat:@"r2x2gate gate=%d active=%d enabled=%d container R=%.1f -> %.1f", (int)gate, (int)PACCLIQIsActive(), (int)gEnabled, mod.layer.cornerRadius, rc]);
+        }
+        if (gate && fabs(mod.layer.cornerRadius - rc) > 0.5) {
+            [CATransaction begin]; [CATransaction setDisableActions:YES];
+            mod.layer.cornerRadius = rc;
+            [CATransaction commit];
+        }
+    }
     { CGFloat r2 = 0.0; if (PACCLayerIn2x2Module(mod.layer, &r2) && fabs(mod.layer.cornerRadius - r2) > 0.5) mod.layer.cornerRadius = r2; }
     CGFloat R = mod.layer.cornerRadius;
     { CGFloat r2 = 0.0; if (PACCLayerIn2x2Module(mod.layer, &r2)) R = PACC2x2Radius(); }   // 2x2: the container has its own radius, the children use the 2x2 radius
