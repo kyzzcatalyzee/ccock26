@@ -56,6 +56,9 @@ BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
 }
 - (CGFloat)cornerRadius {
     CGFloat radius = %orig;
+    // 0.8.160: inside a 2x2 module the stock code READS this radius (and builds masks/highlights from it): give it the 2x2 radius, not the calculated 28
+    CGFloat r2 = 0.0;
+    if (radius > 12.0 && PACCLayerIn2x2Module((CALayer *)self, &r2)) return r2;
     if ([self.superlayer.delegate
          isKindOfClass:NSClassFromString(@"CCUIButtonModuleView")]) {
         radius = calculatedRadius(self.visibleRect, radius);
@@ -67,6 +70,8 @@ BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
 %hook MTMaterialLayer
 - (CGFloat)cornerRadius {
     CGFloat radius = %orig;
+    CGFloat r2 = 0.0;
+    if (radius > 12.0 && PACCLayerIn2x2Module((CALayer *)self, &r2)) return r2;
     NSArray<NSString *> *titles = @[@"modules", @"moduleFill.highlight.generatedRecipe"];
     if ([titles containsObject:self.recipeName]) {
         radius = calculatedRadius(self.visibleRect, radius);

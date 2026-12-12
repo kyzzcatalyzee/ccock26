@@ -1401,6 +1401,7 @@ static void PACRestoreModuleIcon(UIViewController *m) {
 
 static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h) {
     if (w == 0 || h == 0) return 22.0;
+    if (w == 2 && h == 2) return 33.0;   // 0.8.160: 2x2 = same radius as the Connectivity 4x7 boxes
 
     CGFloat widthPt  = (CGFloat)w * kPACCell + ((CGFloat)w - 1.0) * kPACgap;
     CGFloat heightPt = (CGFloat)h * kPACCell + ((CGFloat)h - 1.0) * kPACgap;
@@ -6885,6 +6886,7 @@ static void PACDumpRadii2x2(UIView *mod) {
 // 0.8.160: every view that fills a module and clips must use the module's own radius, otherwise a bigger ancestor radius cuts the corners of the card.
 static void PACSyncClipRadii(UIView *mod) {
     PACDumpRadii2x2(mod);
+    { CGFloat r2 = 0.0; if (PACCLayerIn2x2Module(mod.layer, &r2) && fabs(mod.layer.cornerRadius - r2) > 0.5) mod.layer.cornerRadius = r2; }
     CGFloat R = mod.layer.cornerRadius;
     if (R < 1.0) return;
     CGSize ms = mod.bounds.size;

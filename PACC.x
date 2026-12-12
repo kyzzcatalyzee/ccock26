@@ -57,7 +57,7 @@ CGFloat calculatedRadius(CGRect visibleRect, CGFloat radius) {
     if (gCircularModulesEnabled) {
         CGFloat minimum = MIN(width, height);
         // 0.8.160: the system's own module clip (tweak.xm hooks) must also be 28 on 2x2: it used 38 here while glass / specular / own clips used 28, which cut the corners
-        if (fabs(width - height) <= 3.0 && minimum > 120.0 && minimum < 190.0) return 28.0;
+        if (fabs(width - height) <= 3.0 && minimum > 120.0 && minimum < 190.0) return 33.0;
         CGFloat r       = minimum * 0.5;
         if (minimum >= 76.0) r = MIN(r, 38.0);
         return floor(r);
@@ -222,8 +222,8 @@ UIView *PACCModuleAncestor(UIView *view) {
 CGFloat PACCModuleCornerRadius(CGSize size) {
     CGFloat minimum = MIN(size.width, size.height);
     if (minimum <= 0.0) return 0.0;
-    // 0.8.160: every 2x2 module (incl. Connectivity / Music 2x2) uses radius 28, with or without Circular Modules
-    if (fabs(size.width - size.height) <= 3.0 && minimum > 120.0 && minimum < 190.0) return 28.0;
+    // 0.8.160: every 2x2 module (incl. Connectivity / Music 2x2) uses radius 33 (same as the Connectivity 4x7 boxes), with or without Circular Modules
+    if (fabs(size.width - size.height) <= 3.0 && minimum > 120.0 && minimum < 190.0) return 33.0;
 
     if (gCircularModulesEnabled) {
         CGFloat r = minimum * 0.5;
