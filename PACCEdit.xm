@@ -1917,6 +1917,19 @@ static void PACApplyRadiusToModule(UIViewController *m) {
     NSString *mid = PACMid(m);
     if (!mid.length) return;
 
+    // 0.8.160: a module that is 2x2 now (e.g. just resized from 1x1) gets the 2x2 radius on its container at once
+    for (UIView *cv = m.view; cv; cv = cv.superview) {
+        if ([NSStringFromClass(cv.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
+            CGFloat r2 = 0.0;
+            if (PACCLayerIn2x2Module(cv.layer, &r2) && fabs(cv.layer.cornerRadius - r2) > 0.5) {
+                [CATransaction begin]; [CATransaction setDisableActions:YES];
+                cv.layer.cornerRadius = r2;
+                [CATransaction commit];
+            }
+            break;
+        }
+    }
+
     if (PACCLIQIsActive()) {
         if (objc_getAssociatedObject(m.view, kPACLastRadiusKey)) PACRestoreModuleRadius(m);
         return;
@@ -6917,6 +6930,9 @@ static void PACSyncClipRadii(UIView *mod) {
         [q addObjectsFromArray:v.subviews];
     }
 }
+
+extern "C" void PACCSyncModuleRadii(UIView *mod);
+extern "C" void PACCSyncModuleRadii(UIView *mod) { PACSyncClipRadii(mod); }
 
 static void PACSweepLG(void) {
     if (!PACCLIQGlassOn() || PACCFreeResizeActive()) return;

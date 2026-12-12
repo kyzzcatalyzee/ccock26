@@ -17,6 +17,7 @@ BOOL gPagerScrubbing = NO;
 // (setCornerRadius:, the stock open animation of cornerRadius, and when a layer gets its size), so the stock radius never shows or snaps.
 // Change the 2x2 radius here.
 extern "C" CGFloat PACC2x2Radius(void);   // defined in PACCEdit.xm
+extern "C" void PACCSyncModuleRadii(UIView *mod);   // defined in PACCEdit.xm
 #define kPACC2x2Radius PACC2x2Radius()
 extern "C" BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius);
 extern "C" void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate);
@@ -1687,6 +1688,16 @@ static void PACCDropLandFixIfLeft(UIView *container) {
     %orig;
     PACCDropLandFixIfLeft((UIView *)self);
     if (gEnabled) PACCBigStripContainer((UIView *)self);
+    // 0.8.160: after a resize (1x1 -> 2x2) the container can keep the old/stock radius (38): put the 2x2 radius back, and its children with it
+    CGFloat r2 = 0.0;
+    CALayer *cl = ((UIView *)self).layer;
+    if (PACCLayerIn2x2Module(cl, &r2) && fabs(cl.cornerRadius - r2) > 0.5) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        cl.cornerRadius = r2;
+        PACCSyncModuleRadii((UIView *)self);
+        [CATransaction commit];
+    }
 }
 %end
 
