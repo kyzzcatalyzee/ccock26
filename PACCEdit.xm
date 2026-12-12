@@ -6898,6 +6898,27 @@ static void PACDumpRadii2x2(UIView *mod) {
         }
         [q addObjectsFromArray:v.subviews];
     }
+    {
+        // the OUTER side: presentation radius + running animations of the container, and its ancestors (radius / mask / transform)
+        CALayer *cl = mod.layer;
+        NSMutableString *an = [NSMutableString string];
+        for (NSString *k in cl.animationKeys) {
+            CAAnimation *ca = [cl animationForKey:k];
+            if ([ca isKindOfClass:CABasicAnimation.class]) { CABasicAnimation *b2 = (CABasicAnimation *)ca; [an appendFormat:@"%@:%@(%@->%@) ", k, b2.keyPath, b2.fromValue, b2.toValue]; }
+            else [an appendFormat:@"%@:%@ ", k, NSStringFromClass(ca.class)];
+        }
+        NSMutableString *anc = [NSMutableString string];
+        int up = 0;
+        for (UIView *a2 = mod.superview; a2 && up < 6; a2 = a2.superview, up++) {
+            [anc appendFormat:@"[%@ %.0fx%.0f R=%.1f mask=%d maskView=%@ sc=%.2f] ", NSStringFromClass(a2.class), a2.bounds.size.width, a2.bounds.size.height, a2.layer.cornerRadius, (int)a2.layer.masksToBounds, a2.maskView ? NSStringFromClass(a2.maskView.class) : @"-", a2.layer.affineTransform.a];
+            for (UIView *sib in a2.subviews) {
+                if (sib == mod) continue;
+                if (sib.layer.cornerRadius > 12.0 && fabs(sib.bounds.size.width - mod.bounds.size.width) < 14.0 && fabs(sib.bounds.size.height - mod.bounds.size.height) < 14.0)
+                    [anc appendFormat:@"{sibling %@ %.0fx%.0f R=%.1f} ", NSStringFromClass(sib.class), sib.bounds.size.width, sib.bounds.size.height, sib.layer.cornerRadius];
+            }
+        }
+        PACCSizeLog([NSString stringWithFormat:@"r2x2outer model R=%.1f pres R=%.1f maskView=%@ sc=%.2f anims: %@ ancestors: %@", cl.cornerRadius, cl.presentationLayer ? cl.presentationLayer.cornerRadius : -1.0, mod.maskView ? NSStringFromClass(mod.maskView.class) : @"-", cl.affineTransform.a, an, anc]);
+    }
     if (bad.count) PACCSizeLog([NSString stringWithFormat:@"r2x2bad want=%.1f module R=%.1f kids: %@ || %@", want, mod.layer.cornerRadius, kids, [bad componentsJoinedByString:@" ; "]]);
     else PACCSizeLog([NSString stringWithFormat:@"r2x2ok want=%.1f module R=%.1f kids: %@", want, mod.layer.cornerRadius, kids]);
 }
@@ -6914,7 +6935,18 @@ static void PACSyncClipRadii(UIView *mod) {
     NSUInteger seen = 0;
     while (q.count && seen++ < 150) {
         UIView *v = q.firstObject; [q removeObjectAtIndex:0];
-        if ([NSStringFromClass(v.class) hasPrefix:@"LG"]) continue;
+        if ([NSStringFromClass(v.class) hasPrefix:@"LG"]) {
+            // 0.8.160: the LG backdrop of a module (Music 2x2 after a resize kept 38) must use the module radius too
+            if (fabs(v.bounds.size.width - ms.width) < 8.0 && fabs(v.bounds.size.height - ms.height) < 8.0 && fabs(v.layer.cornerRadius - R) > 0.5) {
+                v.layer.cornerRadius = R;
+                v.layer.cornerCurve = kCACornerCurveContinuous;
+                @try {
+                    if ([v respondsToSelector:NSSelectorFromString(@"lgShapeCornerRadius")]) [v setValue:@(R) forKey:@"lgShapeCornerRadius"];
+                } @catch (__unused NSException *ex) {}
+                for (CALayer *sl in v.layer.sublayers) if (!sl.delegate && sl.cornerRadius > 1.0 && fabs(sl.cornerRadius - R) > 0.5) sl.cornerRadius = R;
+            }
+            continue;
+        }
         if ([NSStringFromClass(v.class) containsString:@"SliderView"] &&
             fabs(v.bounds.size.width - ms.width) < 14.0 && fabs(v.bounds.size.height - ms.height) < 14.0) {
             // 0.8.160: the white slider fill must never go past the module outline
