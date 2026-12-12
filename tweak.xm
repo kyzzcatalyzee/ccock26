@@ -19,6 +19,8 @@ BOOL gPagerScrubbing = NO;
 extern "C" CGFloat PACC2x2Radius(void);   // defined in PACCEdit.xm
 extern "C" void PACCSyncModuleRadii(UIView *mod);   // defined in PACCEdit.xm
 #define kPACC2x2Radius PACC2x2Radius()
+// the OUTER module container (CCUIContentModuleContainerView itself) of a 2x2 module: its own radius; everything inside it uses kPACC2x2Radius
+static const CGFloat kPACC2x2ContainerRadius = 28.0;
 extern "C" BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius);
 extern "C" void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate);
 extern "C" void PACCSqueezeFeed(UIViewController *overlay, CGFloat y);
@@ -36,7 +38,7 @@ BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
             // only when the MODULE itself is 2x2 (square): a square piece inside a bigger module (the Music artwork of 4x2) must keep its own radius
             CGSize cs = v.bounds.size;
             if (fabs(cs.width - cs.height) > 3.0 || MIN(cs.width, cs.height) <= 120.0 || MIN(cs.width, cs.height) >= 190.0) return NO;
-            if (outRadius) *outRadius = kPACC2x2Radius;
+            if (outRadius) *outRadius = ((id)layer.delegate == (id)v) ? kPACC2x2ContainerRadius : kPACC2x2Radius;
             return YES;
         }
         v = v.superview;
@@ -53,29 +55,35 @@ BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
 - (void)setBounds:(CGRect)bounds {
     %orig(bounds);
     CGFloat r2 = 0.0;
-    if (self.cornerRadius > 12.0 && fabs(self.cornerRadius - kPACC2x2Radius) > 0.5 && PACCLayerIn2x2Module((CALayer *)self, &r2)) self.cornerRadius = r2;
+    if (self.cornerRadius > 12.0 && PACCLayerIn2x2Module((CALayer *)self, &r2) && fabs(self.cornerRadius - r2) > 0.5) self.cornerRadius = r2;
 }
 - (CGFloat)cornerRadius {
     CGFloat radius = %orig;
-    // 0.8.160: inside a 2x2 module the stock code READS this radius (and builds masks/highlights from it): give it the 2x2 radius, not the calculated 28
-    CGFloat r2 = 0.0;
-    if (radius > 12.0 && PACCLayerIn2x2Module((CALayer *)self, &r2)) return r2;
     if ([self.superlayer.delegate
          isKindOfClass:NSClassFromString(@"CCUIButtonModuleView")]) {
-        radius = calculatedRadius(self.visibleRect, radius);
+        // 0.8.160: inside a 2x2 module the stock code reads the 2x2 radius here instead of the calculated one. Only this branch changes the READ value:
+        // every other read must stay truthful (the fixes compare the real radius with the wanted one)
+        CGFloat r2 = 0.0;
+        radius = PACCLayerIn2x2Module((CALayer *)self, &r2) ? r2 : calculatedRadius(self.visibleRect, radius);
     }
     return radius;
 }
 %end
 
 %hook MTMaterialLayer
+// 0.8.160: MTMaterialLayer keeps its own radius (the getter above only changes what is READ): the stock press highlight writes 38 into it, which showed
+// behind the shrunk tile. Replace it at the moment it is written, the way the reference tweak does.
+- (void)setCornerRadius:(CGFloat)radius {
+    CGFloat r2 = 0.0;
+    if (radius > 12.0 && PACCLayerIn2x2Module((CALayer *)self, &r2)) radius = r2;
+    %orig(radius);
+}
 - (CGFloat)cornerRadius {
     CGFloat radius = %orig;
-    CGFloat r2 = 0.0;
-    if (radius > 12.0 && PACCLayerIn2x2Module((CALayer *)self, &r2)) return r2;
     NSArray<NSString *> *titles = @[@"modules", @"moduleFill.highlight.generatedRecipe"];
     if ([titles containsObject:self.recipeName]) {
-        radius = calculatedRadius(self.visibleRect, radius);
+        CGFloat r2 = 0.0;
+        radius = PACCLayerIn2x2Module((CALayer *)self, &r2) ? r2 : calculatedRadius(self.visibleRect, radius);
     }
     return radius;
 }

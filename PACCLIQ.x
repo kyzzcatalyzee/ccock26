@@ -202,6 +202,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
     return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : fallback;
 }
 
+extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
 @interface PACCLIQGlassView : UIView {
     CAGradientLayer *_specLayer, *_darkLayer, *_fresnelLayer;
     CAShapeLayer *_specMask, *_darkMask, *_edgeLayer;
@@ -437,6 +438,8 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
             fabs(a.bounds.size.width - rect.size.width) < 4.0 && fabs(a.bounds.size.height - rect.size.height) < 4.0) {
             radius = MIN(a.layer.cornerRadius, shortest * 0.5);
             curve = a.layer.cornerCurve ?: kCACornerCurveContinuous;
+            // 0.8.160: the container of a 2x2 module has its own (outer) radius; the glass edge uses the 2x2 radius
+            if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"] && fabs(a.bounds.size.width - a.bounds.size.height) <= 3.0 && shortest > 120.0 && shortest < 190.0) radius = MIN(PACC2x2Radius(), shortest * 0.5);
             break;
         }
         if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) break;

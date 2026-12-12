@@ -6867,6 +6867,7 @@ static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback) {
     for (UIView *a = host; a; a = a.superview) {
         if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
             if (a.layer.cornerRadius > 1.0) r = a.layer.cornerRadius;
+            { CGFloat r2 = 0.0; if (PACCLayerIn2x2Module(a.layer, &r2)) r = PACC2x2Radius(); }
             break;
         }
     }
@@ -6882,7 +6883,7 @@ static void PACDumpRadii2x2(UIView *mod) {
     NSNumber *lt = objc_getAssociatedObject(mod, kPACDumpTKey);
     if (lt && now - lt.doubleValue < 3.0) return;
     objc_setAssociatedObject(mod, kPACDumpTKey, @(now), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    CGFloat want = 0.0; (void)PACCLayerIn2x2Module(mod.layer, &want);
+    CGFloat want = PACC2x2Radius();
     NSMutableString *kids = [NSMutableString string];
     NSMutableArray *q = [NSMutableArray arrayWithObject:mod];
     NSMutableArray<NSString *> *bad = [NSMutableArray array];
@@ -6917,6 +6918,25 @@ static void PACDumpRadii2x2(UIView *mod) {
                     [anc appendFormat:@"{sibling %@ %.0fx%.0f R=%.1f} ", NSStringFromClass(sib.class), sib.bounds.size.width, sib.bounds.size.height, sib.layer.cornerRadius];
             }
         }
+        {   // the clip that is NOT the container radius: layer.mask of the container and its ancestors, and the view controller's own maskView
+            NSMutableString *mk = [NSMutableString string];
+            int upm = 0;
+            for (UIView *a3 = mod; a3 && upm < 5; a3 = a3.superview, upm++) {
+                CALayer *m3 = a3.layer.mask;
+                if (m3) [mk appendFormat:@"[layer.mask of %@: %@ %.0fx%.0f R=%.1f] ", NSStringFromClass(a3.class), NSStringFromClass(m3.class), m3.bounds.size.width, m3.bounds.size.height, m3.cornerRadius];
+            }
+            id nr = mod.nextResponder;
+            if ([nr isKindOfClass:UIViewController.class] && [nr respondsToSelector:NSSelectorFromString(@"maskView")]) {
+                @try {
+                    UIView *mv = ((UIView *(*)(id, SEL))objc_msgSend)(nr, NSSelectorFromString(@"maskView"));
+                    if (mv) {
+                        [mk appendFormat:@"[VC maskView %@ %.0fx%.0f R=%.1f mask=%d sv=%@] ", NSStringFromClass(mv.class), mv.bounds.size.width, mv.bounds.size.height, mv.layer.cornerRadius, (int)mv.layer.masksToBounds, mv.superview ? NSStringFromClass(mv.superview.class) : @"-"];
+                        if (want > 1.0 && mv.layer.cornerRadius > 12.0 && fabs(mv.layer.cornerRadius - want) > 0.5) { mv.layer.cornerRadius = want; mv.layer.cornerCurve = kCACornerCurveContinuous; }
+                    }
+                } @catch (__unused NSException *ex) {}
+            }
+            [anc appendFormat:@" MASKS: %@", mk.length ? mk : @"none"];
+        }
         PACCSizeLog([NSString stringWithFormat:@"r2x2outer model R=%.1f pres R=%.1f maskView=%@ sc=%.2f anims: %@ ancestors: %@", cl.cornerRadius, cl.presentationLayer ? cl.presentationLayer.cornerRadius : -1.0, mod.maskView ? NSStringFromClass(mod.maskView.class) : @"-", cl.affineTransform.a, an, anc]);
     }
     if (bad.count) PACCSizeLog([NSString stringWithFormat:@"r2x2bad want=%.1f module R=%.1f kids: %@ || %@", want, mod.layer.cornerRadius, kids, [bad componentsJoinedByString:@" ; "]]);
@@ -6928,6 +6948,7 @@ static void PACSyncClipRadii(UIView *mod) {
     PACDumpRadii2x2(mod);
     { CGFloat r2 = 0.0; if (PACCLayerIn2x2Module(mod.layer, &r2) && fabs(mod.layer.cornerRadius - r2) > 0.5) mod.layer.cornerRadius = r2; }
     CGFloat R = mod.layer.cornerRadius;
+    { CGFloat r2 = 0.0; if (PACCLayerIn2x2Module(mod.layer, &r2)) R = PACC2x2Radius(); }   // 2x2: the container has its own radius, the children use the 2x2 radius
     if (R < 1.0) return;
     CGSize ms = mod.bounds.size;
     if (ms.width < 30.0 || ms.height < 30.0) return;
