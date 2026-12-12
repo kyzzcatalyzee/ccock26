@@ -121,6 +121,7 @@ void PACCNoteExpandedModule(id module, BOOL open, UIViewController *ov);
 void PACCLogCloseSamples(id module, UIViewController *ov);
 void PACCBigStyle(UIViewController *m, NSString *mid, NSUInteger w, NSUInteger h, BOOL expanded);
 BOOL PACCLIQIsActive(void);
+BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius);
 BOOL PACCLIQGlassOn(void);
 BOOL PACCLIQViewHasLG(UIView *host);
 BOOL PACCLIQApplyGlass(UIView *host, CGFloat radius);
