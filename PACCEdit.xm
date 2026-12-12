@@ -6859,8 +6859,32 @@ static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback) {
     return MIN(r, MIN(host.bounds.size.width, host.bounds.size.height) * 0.5);
 }
 
+// 0.8.160 DIAGNOSTIC (2x2 radius mismatch): lists every layer inside a 2x2 module with its cornerRadius, at most once per 4 s, into ccock26-size.log
+static void PACDumpRadii2x2(UIView *mod) {
+    CGSize ms = mod.bounds.size;
+    if (fabs(ms.width - ms.height) > 3.0 || ms.width < 120.0 || ms.width > 190.0) return;
+    static CFTimeInterval lastT = 0;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - lastT < 4.0) return;
+    lastT = now;
+    PACCSizeLog([NSString stringWithFormat:@"r2x2 module %@ bounds=%.0fx%.0f R=%.1f mask=%d", NSStringFromClass(mod.class), ms.width, ms.height, mod.layer.cornerRadius, (int)mod.layer.masksToBounds]);
+    NSMutableArray *q = [NSMutableArray arrayWithObject:mod];
+    NSUInteger seen = 0;
+    while (q.count && seen++ < 120) {
+        UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+        CALayer *l = v.layer;
+        PACCSizeLog([NSString stringWithFormat:@"r2x2 view %@ %.0fx%.0f R=%.1f mask=%d curve=%@ maskView=%@ sub=%lu", NSStringFromClass(v.class), v.bounds.size.width, v.bounds.size.height, l.cornerRadius, (int)l.masksToBounds, l.cornerCurve, v.maskView ? NSStringFromClass(v.maskView.class) : @"-", (unsigned long)l.sublayers.count]);
+        for (CALayer *sl in l.sublayers) {
+            if (sl.delegate) continue;
+            PACCSizeLog([NSString stringWithFormat:@"r2x2   layer %@ %.0fx%.0f R=%.1f mask=%d curve=%@ maskLayer=%@", NSStringFromClass(sl.class), sl.bounds.size.width, sl.bounds.size.height, sl.cornerRadius, (int)sl.masksToBounds, sl.cornerCurve, sl.mask ? NSStringFromClass(sl.mask.class) : @"-"]);
+        }
+        [q addObjectsFromArray:v.subviews];
+    }
+}
+
 // 0.8.160: every view that fills a module and clips must use the module's own radius, otherwise a bigger ancestor radius cuts the corners of the card.
 static void PACSyncClipRadii(UIView *mod) {
+    PACDumpRadii2x2(mod);
     CGFloat R = mod.layer.cornerRadius;
     if (R < 1.0) return;
     CGSize ms = mod.bounds.size;
