@@ -17,6 +17,7 @@ BOOL gPagerScrubbing = NO;
 // (setCornerRadius:, the stock open animation of cornerRadius, and when a layer gets its size), so the stock radius never shows or snaps.
 // Change the 2x2 radius here.
 extern "C" CGFloat PACC2x2Radius(void);   // defined in PACCEdit.xm
+extern "C" void PACCOverrideLGDesired(CALayer *l, CGFloat r);   // defined in PACCEdit.xm
 extern "C" void PACCSyncModuleRadii(UIView *mod);   // defined in PACCEdit.xm
 #define kPACC2x2Radius PACC2x2Radius()
 // the OUTER module container (CCUIContentModuleContainerView itself) of a 2x2 module: its own radius; everything inside it uses kPACC2x2Radius
@@ -61,7 +62,7 @@ BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
                          cs.count > 2 ? cs[2] : @"-", cs.count > 3 ? cs[3] : @"-"]);
         }
     }
-    if (in2) radius = r2;
+    if (in2) { radius = r2; PACCOverrideLGDesired((CALayer *)self, r2); }   // liquidass would otherwise replace it with its own 38
     %orig(radius);
 }
 - (void)setBounds:(CGRect)bounds {

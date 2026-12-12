@@ -1420,6 +1420,50 @@ static CGFloat PACRadiusForSize(NSUInteger w, NSUInteger h) {
 extern "C" CGFloat PACC2x2Radius(void);
 extern "C" CGFloat PACC2x2Radius(void) { return PACRadiusForSize(2, 2); }
 
+// 0.8.160: LiquidAss (liquidass.dylib) rounds every module container to 38 (half of a 1x1) and its CALayer setCornerRadius: hook REPLACES any
+// value written there with that "desired" radius, kept as an associated NSNumber under a private static key. Our 28/33 never stuck (read back 38).
+// The key is "static void *k = &k" in liquidass' __DATA,__data: find every self-pointing word there and, on a 2x2 layer, replace the desired radius.
+#include <mach-o/dyld.h>
+#include <mach-o/getsect.h>
+#include <strings.h>
+static NSArray<NSValue *> *PACLGDesiredKeys(void) {
+    static NSArray<NSValue *> *keys;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableArray<NSValue *> *a2 = [NSMutableArray array];
+        for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+            const char *nm = _dyld_get_image_name(i);
+            if (!nm || !strcasestr(nm, "liquidass")) continue;
+            const struct mach_header_64 *h = (const struct mach_header_64 *)_dyld_get_image_header(i);
+            unsigned long sz = 0;
+            uint8_t *d = getsectiondata(h, "__DATA", "__data", &sz);
+            if (!d) continue;
+            for (unsigned long o = 0; o + sizeof(void *) <= sz && a2.count < 200; o += sizeof(void *)) {
+                void **p = (void **)(d + o);
+                if (*p == (void *)p) [a2 addObject:[NSValue valueWithPointer:p]];
+            }
+        }
+        keys = a2;
+        PACCSizeLog([NSString stringWithFormat:@"r2x2lgkeys candidates=%lu", (unsigned long)a2.count]);
+    });
+    return keys;
+}
+extern "C" void PACCOverrideLGDesired(CALayer *l, CGFloat r);
+extern "C" void PACCOverrideLGDesired(CALayer *l, CGFloat r) {
+    for (NSValue *kv in PACLGDesiredKeys()) {
+        const void *k = kv.pointerValue;
+        id o = objc_getAssociatedObject(l, k);
+        if ([o isKindOfClass:NSNumber.class]) {
+            double v = [o doubleValue];
+            if (v > 12.0 && v < 60.0 && fabs(v - r) > 0.5) {
+                objc_setAssociatedObject(l, k, @(r), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                static int gOvLogs = 0;
+                if (gOvLogs++ < 8) PACCSizeLog([NSString stringWithFormat:@"r2x2lgdesired %.1f -> %.1f", v, r]);
+            }
+        }
+    }
+}
+
 static CGFloat PACRadiusForMid(NSString *mid, NSUInteger w, NSUInteger h) {
     if (w == 4 && h == 2 && PACCBigKind(mid) == 2) return 30.0;
     return PACRadiusForSize(w, h);
