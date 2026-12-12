@@ -16,7 +16,11 @@ BOOL gPagerScrubbing = NO;
 // 0.8.160: 2x2 module radius, done the way the reference (Controlcenter26) does it: the radius is replaced at the moment it is WRITTEN
 // (setCornerRadius:, the stock open animation of cornerRadius, and when a layer gets its size), so the stock radius never shows or snaps.
 // Change the 2x2 radius here.
-static const CGFloat kPACC2x2Radius = 28.0;
+extern "C" CGFloat PACC2x2Radius(void);   // defined in PACCEdit.xm
+#define kPACC2x2Radius PACC2x2Radius()
+extern "C" BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius);
+extern "C" void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate);
+extern "C" void PACCSqueezeFeed(UIViewController *overlay, CGFloat y);
 BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
     CGSize sz = layer.bounds.size;
     CGFloat m = MIN(sz.width, sz.height);
@@ -28,6 +32,9 @@ BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
     int guard = 0;
     while (v && guard++ < 7) {
         if ([NSStringFromClass(v.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
+            // only when the MODULE itself is 2x2 (square): a square piece inside a bigger module (the Music artwork of 4x2) must keep its own radius
+            CGSize cs = v.bounds.size;
+            if (fabs(cs.width - cs.height) > 3.0 || MIN(cs.width, cs.height) <= 120.0 || MIN(cs.width, cs.height) >= 190.0) return NO;
             if (outRadius) *outRadius = kPACC2x2Radius;
             return YES;
         }
