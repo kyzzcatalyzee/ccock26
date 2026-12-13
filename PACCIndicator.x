@@ -1324,17 +1324,19 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             }
         }
         CGFloat ty = 0.0, tx = 0.0;
-        if (maxY > minY && maxX > minX) {
+        {
+            // 0.8.160: scale about the SCREEN centre (the collection view is 552 x 1492 and its own centre is far below the screen centre, so a plain
+            // scale drifted left / up; the measured content extent was also unreliable on the grid pages)
             CGPoint a = [cvv.superview convertPoint:cvv.center toView:ov];
-            CGFloat c1y = (minY + maxY) * 0.5, c1x = (minX + maxX) * 0.5;
-            ty = (c1y - a.y) * (1.0 - self.jelloScaleY);   // scale about the content centre: the grid stays centred where it was (also sideways)
-            tx = (c1x - a.x) * (1.0 - self.jelloScaleX);
+            CGPoint P = CGPointMake(ov.bounds.size.width * 0.5, ov.bounds.size.height * 0.5);
+            tx = (P.x - a.x) * (1.0 - self.jelloScaleX);
+            ty = (P.y - a.y) * (1.0 - self.jelloScaleY);
         }
         {
             static int sHeldLog;
             if (self.heldEntering) sHeldLog = 0;
             if (sHeldLog++ < 6)
-                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160b scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
+                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160c scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
                              self.jelloScaleX, self.jelloScaleY, tx, ty, minX, maxX, minY, maxY, (unsigned long)self.scrubHidden.count,
                              NSStringFromCGRect(cvv.frame), NSStringFromCGPoint([cvv.superview convertPoint:cvv.center toView:ov])]);
         }
@@ -1484,6 +1486,23 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         // 0.8.160: held icon: the other pages vanish at once (a 0.35 s fade left the neighbouring pages visible around the shrunk grid)
         [PACC.shared syncModuleVisibilityForOverlay:self.overlay animated:NO];
         [self applyPageTransform];   // re-measure with the new page visible
+        {
+            // 0.8.160: the new page pops in a little smaller and fades in, then settles at the held size
+            CALayer *cl = collection.view.layer;
+            CATransform3D model = cl.transform;
+            CABasicAnimation *pt = [CABasicAnimation animationWithKeyPath:@"transform"];
+            pt.fromValue = [NSValue valueWithCATransform3D:CATransform3DScale(model, 0.86, 0.86, 1.0)];
+            pt.toValue = [NSValue valueWithCATransform3D:model];
+            pt.duration = 0.30; pt.fillMode = kCAFillModeBackwards;
+            pt.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.18 :0.88 :0.20 :1.0];
+            [cl removeAnimationForKey:@"PAnimPageIn"];
+            [cl addAnimation:pt forKey:@"PAnimPageIn"];
+            CABasicAnimation *pa = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            pa.fromValue = @0.0; pa.toValue = @(cl.opacity);
+            pa.duration = 0.22; pa.fillMode = kCAFillModeBackwards;
+            [cl removeAnimationForKey:@"PAnimPageInAlpha"];
+            [cl addAnimation:pa forKey:@"PAnimPageInAlpha"];
+        }
         CCAMediaPlayerView *player = (CCAMediaPlayerView *)[collection.view viewWithTag:kMediaPlayerTag];
         if (player) {
             CGFloat targetAlpha = ((NSInteger)candidate == PACCMediaPageIndex()) ? 1.0 : 0.0;
@@ -1557,6 +1576,8 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
     [collection.view.layer removeAnimationForKey:@"PAnimHeldIn"];
     [collection.view.layer removeAnimationForKey:@"PAnimHeldInAlpha"];
+    [collection.view.layer removeAnimationForKey:@"PAnimPageIn"];
+    [collection.view.layer removeAnimationForKey:@"PAnimPageInAlpha"];
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
     PACCClearModuleBounce(collection.view);
     [collection.view.layer removeAnimationForKey:@"PAnimScrubSlide"];
