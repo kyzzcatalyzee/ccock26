@@ -1366,7 +1366,8 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             BOOL ok1 = PACCHeldContentBox(cvv, ov, &box1);
             if (ok0 && ok1) {
                 tx = ov.bounds.size.width * 0.5 - CGRectGetMidX(box1);
-                ty = CGRectGetMidY(box0) - CGRectGetMidY(box1);
+                (void)box0;
+                ty = ov.bounds.size.height * 0.5 - CGRectGetMidY(box1);   // equal gap above and below the held grid
                 self.heldTX = tx; self.heldTY = ty; self.heldHaveT = YES;
             } else if (self.heldHaveT) { tx = self.heldTX; ty = self.heldTY; }
             static int sBoxLog;
@@ -1376,7 +1377,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             static int sHeldLog;
             if (self.heldEntering) sHeldLog = 0;
             if (sHeldLog++ < 6)
-                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160f scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
+                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160g scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
                              self.jelloScaleX, self.jelloScaleY, tx, ty, minX, maxX, minY, maxY, (unsigned long)self.scrubHidden.count,
                              NSStringFromCGRect(cvv.frame), NSStringFromCGPoint([cvv.superview convertPoint:cvv.center toView:ov])]);
         }
@@ -1419,6 +1420,16 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     gPACCIconScrub = YES;
     self.heldEntering = YES;
     self.heldHaveT = NO;
+    {
+        // 0.8.160g: the first applies run before the other pages are hidden / the layout settles: re-place the held grid a few times during the first second
+        __weak CCAPageIndicator *wself = self;
+        for (NSNumber *dl in @[@0.04, @0.10, @0.20, @0.35, @0.55, @0.8, @1.1]) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dl.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                CCAPageIndicator *ss = wself;
+                if (ss && ss.scrubbingActive && ss.transitionActive) [ss applyPageTransform];
+            });
+        }
+    }
     self.dragging = NO;
     self.interactiveStartPage = MIN(startPage, self.pageCount - 1);
     self.currentPage = self.interactiveStartPage;
