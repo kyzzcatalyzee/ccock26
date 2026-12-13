@@ -1330,6 +1330,14 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             ty = (c1y - a.y) * (1.0 - self.jelloScaleY);   // scale about the content centre: the grid stays centred where it was (also sideways)
             tx = (c1x - a.x) * (1.0 - self.jelloScaleX);
         }
+        {
+            static int sHeldLog;
+            if (self.heldEntering) sHeldLog = 0;
+            if (sHeldLog++ < 6)
+                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160b scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
+                             self.jelloScaleX, self.jelloScaleY, tx, ty, minX, maxX, minY, maxY, (unsigned long)self.scrubHidden.count,
+                             NSStringFromCGRect(cvv.frame), NSStringFromCGPoint([cvv.superview convertPoint:cvv.center toView:ov])]);
+        }
         CATransform3D held = CATransform3DConcat(CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0), CATransform3DMakeTranslation(tx, ty, 0.0));
         CGFloat fromAlpha = cvv.layer.opacity;
         collection.view.layer.transform = held;
