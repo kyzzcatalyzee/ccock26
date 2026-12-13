@@ -6770,8 +6770,6 @@ static NSDictionary *PACCC18GlyphInfo(NSString *mid) {
     if ([l containsString:@"appletvremote"] || [l containsString:@"tvremote"]) return @{@"png": @"appletvremote.gen4.fill"};
     if ([l containsString:@"guidedaccess"]) return @{@"png": @"lock.circle.dotted"};
     if (!gCC18Animated) return nil;
-    // 0.8.160: the animated .ca packages are built for the iOS 16 CCUICAPackageView; on iOS 15 they render broken (ghost rectangle, a lone yellow bar for Low Power), so the stock glyphs stay there
-    if (![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){16, 0, 0}]) return nil;
     if ([l containsString:@"lowpower"]) return @{@"pkg": @"LowPower", @"on": @"enabled", @"c": @[@1.0, @0.8, @0.0]};
     if ([l containsString:@"orientation"]) return @{@"pkg": @"OrientationLock", @"on": @"locked", @"off": @"unlocked", @"c": @[@1.0, @0.27, @0.23]};
     if ([l containsString:@"mutemodule"] || [l hasSuffix:@".mute"]) return @{@"pkg": @"Mute", @"on": @"silent", @"off": @"ringer", @"c": @[@1.0, @0.27, @0.23]};
@@ -6827,6 +6825,7 @@ static UIView *PACCC18MakePackageView(NSString *pkg) {
     }
 }
 
+static const void *kPACFlatSrcKey = &kPACFlatSrcKey;
 static const void *kPACCC18StateKey = &kPACCC18StateKey;
 static const void *kPACCC18MidKey = &kPACCC18MidKey;
 static const void *kPACCC18LastMidKey = &kPACCC18LastMidKey;
@@ -7157,6 +7156,41 @@ static void PACEnforceCC18Glyph(UIViewController *m) {
     PACEnforceGlyphBV(PACModuleButtonView(m.view));
 }
 
+
+// 0.8.160: iOS 15: the CABackdropLayer (vibrancy copy with a shape mask) of the CC18 packages renders as a ghost rectangle / nothing, leaving only
+// the plain shape layers (a lone yellow bar for Low Power). Replace every backdrop layer by a plain shape layer with the mask path (white, tinted when on).
+static void PACCC18FlattenBackdrops(CALayer *l, BOOL on, UIColor *tint) {
+    Class bd = NSClassFromString(@"CABackdropLayer");
+    if (!l || !bd) return;
+    for (CALayer *sub in [l.sublayers copy]) {
+        if ([sub isKindOfClass:bd]) {
+            CALayer *m = sub.mask;
+            NSString *nm = @"pacflat";
+            CAShapeLayer *flat = nil;
+            for (CALayer *o in l.sublayers) if ([o.name isEqualToString:nm] && o.zPosition == sub.zPosition && objc_getAssociatedObject(o, kPACFlatSrcKey) == sub) { flat = (CAShapeLayer *)o; break; }
+            if ([m isKindOfClass:CAShapeLayer.class] && ((CAShapeLayer *)m).path) {
+                CGRect sf = sub.frame;
+                if (!flat) {
+                    flat = [CAShapeLayer layer];
+                    flat.name = nm;
+                    objc_setAssociatedObject(flat, kPACFlatSrcKey, sub, OBJC_ASSOCIATION_ASSIGN);
+                    flat.bounds = m.bounds;
+                    flat.position = CGPointMake(sf.origin.x + m.position.x, sf.origin.y + m.position.y);
+                    flat.path = ((CAShapeLayer *)m).path;
+                    [l insertSublayer:flat below:sub];
+                }
+                CGColorRef col = (on && tint ? [tint colorWithAlphaComponent:0.9] : [UIColor colorWithWhite:1.0 alpha:0.45]).CGColor;
+                flat.fillColor = col;
+            }
+            sub.hidden = YES;
+            sub.opacity = 0.0f;
+            sub.filters = nil;
+            continue;
+        }
+        PACCC18FlattenBackdrops(sub, on, tint);
+    }
+}
+
 static void PACCC18SetState(UIView *pv, NSString *stateName) {
     if (!stateName.length) return;
     NSString *prev = objc_getAssociatedObject(pv, kPACCC18StateKey);
@@ -7247,6 +7281,11 @@ static void PACApplyCC18Glyph(UIView *buttonView, NSString *mid, BOOL expanded) 
     } else if (info[@"pkg"]) {
         pv = oldPkg ?: PACCC18MakePackageView(info[@"pkg"]);
         if (pv) PACCC18SetState(pv, sel ? info[@"on"] : info[@"off"]);
+        if (pv && ![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){16, 0, 0}]) {
+            NSArray *crgb = info[@"c"];
+            UIColor *tc = crgb.count == 3 ? [UIColor colorWithRed:[crgb[0] doubleValue] green:[crgb[1] doubleValue] blue:[crgb[2] doubleValue] alpha:1.0] : nil;
+            PACCC18FlattenBackdrops(pv.layer, sel, tc);
+        }
     }
     PACCC18Log([NSString stringWithFormat:@"%@ enabled=%d expanded=%d info=%d img=%d pkg=%d\n", mid, (int)gCC18Glyphs, (int)expanded, (int)(info != nil), (int)(img != nil), (int)(pv != nil)]);
     // expanded panel: our icon is only hidden (not thrown away) and comes straight back when the module is closed

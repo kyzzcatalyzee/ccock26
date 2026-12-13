@@ -1279,24 +1279,25 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     CATransform3D target = PACCScrubTarget(collection.view, self.baseCollectionSublayerTransform, pageOffset);
 
-    CALayer *presL = (CALayer *)collection.view.layer.presentationLayer;
-    CGFloat fromM42 = presL ? presL.sublayerTransform.m42 : collection.view.layer.sublayerTransform.m42;
-    CGFloat modelM42 = collection.view.layer.sublayerTransform.m42;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     collection.view.layer.sublayerTransform = target;
-    if (self.scrubbingActive && fabs(modelM42 - target.m42) > 0.5) {
-        // page held with the icon: the page slides to the new position instead of appearing at once
-        CASpringAnimation *sl = [CASpringAnimation animationWithKeyPath:@"sublayerTransform.translation.y"];
-        sl.fromValue = @(fromM42); sl.toValue = @(target.m42);
-        sl.mass = 1.0; sl.stiffness = 260.0; sl.damping = 30.0; sl.initialVelocity = 0.0;
-        sl.duration = sl.settlingDuration;
-        [collection.view.layer addAnimation:sl forKey:@"PAnimScrubSlide"];
-    }
+    // 0.8.160: page held with the icon: the new page appears at once (no slide) and the neighbouring pages are clipped away (mask = one page)
+    [collection.view.layer removeAnimationForKey:@"PAnimScrubSlide"];
     if (self.scrubbingActive) {
         collection.view.layer.transform = CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0);
         collection.view.alpha = self.heldAlphaFactor;
+        CALayer *pm = collection.view.layer.mask;
+        if (!pm || ![pm.name isEqualToString:@"PACCPageMask"]) {
+            CALayer *nm = [CALayer layer];
+            nm.name = @"PACCPageMask";
+            nm.backgroundColor = UIColor.whiteColor.CGColor;
+            collection.view.layer.mask = nm;
+            pm = nm;
+        }
+        pm.frame = collection.view.bounds;
     } else {
+        if ([collection.view.layer.mask.name isEqualToString:@"PACCPageMask"]) collection.view.layer.mask = nil;
         collection.view.layer.transform = CATransform3DIdentity;
         collection.view.alpha = 1.0;
     }
@@ -1525,6 +1526,10 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         strongSelf.lastSampleTime = 0.0;
 
         gCurrentPage = (NSInteger)target;
+        {
+            UIViewController *cvc = ModuleCollection(strongSelf.overlay);
+            if ([cvc.view.layer.mask.name isEqualToString:@"PACCPageMask"]) cvc.view.layer.mask = nil;
+        }
         [strongSelf applyPageTransform];
         [strongSelf captureCollectionBase];
         [PACC.shared syncModuleVisibilityForOverlay:strongSelf.overlay animated:NO];
