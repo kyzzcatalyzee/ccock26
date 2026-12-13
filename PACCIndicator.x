@@ -1282,22 +1282,12 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     collection.view.layer.sublayerTransform = target;
-    // 0.8.160: page held with the icon: the new page appears at once (no slide) and the neighbouring pages are clipped away (mask = one page)
+    // 0.8.160: page held with the icon: the new page appears at once (no slide), same as the reference tweak
     [collection.view.layer removeAnimationForKey:@"PAnimScrubSlide"];
     if (self.scrubbingActive) {
         collection.view.layer.transform = CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0);
         collection.view.alpha = self.heldAlphaFactor;
-        CALayer *pm = collection.view.layer.mask;
-        if (!pm || ![pm.name isEqualToString:@"PACCPageMask"]) {
-            CALayer *nm = [CALayer layer];
-            nm.name = @"PACCPageMask";
-            nm.backgroundColor = UIColor.whiteColor.CGColor;
-            collection.view.layer.mask = nm;
-            pm = nm;
-        }
-        pm.frame = collection.view.bounds;
     } else {
-        if ([collection.view.layer.mask.name isEqualToString:@"PACCPageMask"]) collection.view.layer.mask = nil;
         collection.view.layer.transform = CATransform3DIdentity;
         collection.view.alpha = 1.0;
     }
@@ -1423,12 +1413,13 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     [self applyPageTransform];
     if (changedPage) {
-        [PACC.shared syncModuleVisibilityForOverlay:self.overlay animated:YES];
+        // 0.8.160: held icon: the other pages vanish at once (a 0.35 s fade left the neighbouring pages visible around the shrunk grid)
+        [PACC.shared syncModuleVisibilityForOverlay:self.overlay animated:NO];
         CCAMediaPlayerView *player = (CCAMediaPlayerView *)[collection.view viewWithTag:kMediaPlayerTag];
         if (player) {
             CGFloat targetAlpha = ((NSInteger)candidate == PACCMediaPageIndex()) ? 1.0 : 0.0;
             if (fabs(player.alpha - targetAlpha) > 0.01) {
-                [UIView animateWithDuration:0.15 animations:^{ player.alpha = targetAlpha; }];
+                player.alpha = targetAlpha;
             }
         }
 
@@ -1526,10 +1517,6 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         strongSelf.lastSampleTime = 0.0;
 
         gCurrentPage = (NSInteger)target;
-        {
-            UIViewController *cvc = ModuleCollection(strongSelf.overlay);
-            if ([cvc.view.layer.mask.name isEqualToString:@"PACCPageMask"]) cvc.view.layer.mask = nil;
-        }
         [strongSelf applyPageTransform];
         [strongSelf captureCollectionBase];
         [PACC.shared syncModuleVisibilityForOverlay:strongSelf.overlay animated:NO];
