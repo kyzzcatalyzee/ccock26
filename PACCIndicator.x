@@ -34,7 +34,7 @@ static BOOL gPACCIconScrub = NO;
 
 
 // 0.8.160c: bounding box (in the overlay's coordinates, with the layer transforms as they are right now) of the visible content of the page grid
-__attribute__((unused)) static BOOL PACCHeldContentBox(UIView *cvv, UIView *ov, CGRect *out) {
+static BOOL PACCHeldContentBox(UIView *cvv, UIView *ov, CGRect *out) {
     CGFloat H = ov.bounds.size.height;
     CGRect box = CGRectNull;
     NSMutableArray<NSDictionary *> *q = [NSMutableArray arrayWithObject:@{@"v": cvv, @"d": @0}];
@@ -1345,21 +1345,38 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                 BOOL mine = [self.scrubHidden containsObject:v];
                 if (mine) { v.hidden = NO; [self.scrubHidden removeObject:v]; }
                 CGRect r = [v convertRect:v.bounds toView:ov];
-                CGFloat mid = CGRectGetMidY(r);
-                if (mid < 0.0 || mid > H) {
-                    if (!v.hidden) { v.hidden = YES; [self.scrubHidden addObject:v]; }
+                if (CGRectGetMaxY(r) < -8.0 || CGRectGetMinY(r) > H + 8.0) {
+                    if (!v.hidden) {
+                        v.hidden = YES; [self.scrubHidden addObject:v];
+                        static int sHideLog;
+                        if (sHideLog++ < 40) PACCSizeLog([NSString stringWithFormat:@"scrub hide %@ rect %@ alpha %.2f page %ld", n, NSStringFromCGRect(r), v.alpha, (long)gCurrentPage]);
+                    }
                     continue;
                 }
                 if (v.alpha > 0.05 && !v.hidden) { minY = MIN(minY, CGRectGetMinY(r)); maxY = MAX(maxY, CGRectGetMaxY(r)); minX = MIN(minX, CGRectGetMinX(r)); maxX = MAX(maxX, CGRectGetMaxX(r)); }
             }
         }
-        // 0.8.160e: back to the plain scale about the view's own anchor (the position the user had before: "versi dulu pas posisinya"); no extra shift
+        // 0.8.160f: plain scale about the anchor shifted the grid 46 pt to the left (screenshot IMG_4430): put the measured content box of the
+        // held grid back on the screen's centre line (x) and on its resting centre (y)
         CGFloat ty = 0.0, tx = 0.0;
+        {
+            CGRect box0 = CGRectNull, box1 = CGRectNull;
+            BOOL ok0 = PACCHeldContentBox(cvv, ov, &box0);   // layer transform is identity here
+            collection.view.layer.transform = CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0);
+            BOOL ok1 = PACCHeldContentBox(cvv, ov, &box1);
+            if (ok0 && ok1) {
+                tx = ov.bounds.size.width * 0.5 - CGRectGetMidX(box1);
+                ty = CGRectGetMidY(box0) - CGRectGetMidY(box1);
+                self.heldTX = tx; self.heldTY = ty; self.heldHaveT = YES;
+            } else if (self.heldHaveT) { tx = self.heldTX; ty = self.heldTY; }
+            static int sBoxLog;
+            if (sBoxLog++ < 12) PACCSizeLog([NSString stringWithFormat:@"held box ok %d/%d box0 %@ box1 %@ tx %.1f ty %.1f", (int)ok0, (int)ok1, NSStringFromCGRect(box0), NSStringFromCGRect(box1), tx, ty]);
+        }
         {
             static int sHeldLog;
             if (self.heldEntering) sHeldLog = 0;
             if (sHeldLog++ < 6)
-                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160e scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
+                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160f scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
                              self.jelloScaleX, self.jelloScaleY, tx, ty, minX, maxX, minY, maxY, (unsigned long)self.scrubHidden.count,
                              NSStringFromCGRect(cvv.frame), NSStringFromCGPoint([cvv.superview convertPoint:cvv.center toView:ov])]);
         }
