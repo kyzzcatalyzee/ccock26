@@ -6988,8 +6988,29 @@ static void PACDumpRadii2x2(UIView *mod) {
 }
 
 // 0.8.160: every view that fills a module and clips must use the module's own radius, otherwise a bigger ancestor radius cuts the corners of the card.
+// 0.8.160: LGLiveBackdropView (LiquidAss glass) draws its edge / specular / fresnel with its own lgShapeCornerRadius (set by LiquidAss from the stock 38),
+// so the layer radius alone is not enough. liquidass.dylib loads AFTER us, so the class does not exist at our ctor: hook it lazily, from the sweep.
+static void PACInstallLGShapeHook(void) {
+    static BOOL done = NO;
+    if (done) return;
+    Class c = objc_getClass("LGLiveBackdropView");
+    if (!c) return;
+    SEL sel = NSSelectorFromString(@"setLgShapeCornerRadius:");
+    Method m = class_getInstanceMethod(c, sel);
+    if (!m) return;
+    done = YES;
+    void (*orig)(id, SEL, CGFloat) = (void (*)(id, SEL, CGFloat))method_getImplementation(m);
+    method_setImplementation(m, imp_implementationWithBlock(^(id self_, CGFloat r) {
+        CGFloat r2 = 0.0;
+        if (r > 12.0 && [self_ isKindOfClass:UIView.class] && PACCLayerIn2x2Module(((UIView *)self_).layer, &r2)) r = PACC2x2Radius();
+        orig(self_, sel, r);
+    }));
+    PACCSizeLog(@"r2x2lgshape hook installed on LGLiveBackdropView");
+}
+
 static void PACSyncClipRadii(UIView *mod) {
     PACDumpRadii2x2(mod);
+    PACInstallLGShapeHook();
     {   // the container of a 2x2 module has its own (outer) radius: the sweep puts it back whenever the stock (or a resize) wrote 38 again
         CGFloat rc = 0.0;
         BOOL gate = PACCLayerIn2x2Module(mod.layer, &rc);
@@ -7017,9 +7038,18 @@ static void PACSyncClipRadii(UIView *mod) {
     NSUInteger seen = 0;
     while (q.count && seen++ < 150) {
         UIView *v = q.firstObject; [q removeObjectAtIndex:0];
+        if ([NSStringFromClass(v.class) isEqualToString:@"LGLiveBackdropView"] && PACCLIQGlassOn() && !PACIsLandscape() && v.superview && !PACHostHasBigConn(v.superview)) {
+            // 0.8.160: a module uses our own PACCLIQ glass: an LGLiveBackdropView that is still in a module (created before the reject hook was installed,
+            // or re-created by LiquidAss) is removed here, from the sweep
+            PACRejectLG(v);
+            continue;
+        }
         if ([NSStringFromClass(v.class) hasPrefix:@"LG"]) {
             // 0.8.160: the LG backdrop of a module (Music 2x2 after a resize kept 38) must use the module radius too
-            if (fabs(v.bounds.size.width - ms.width) < 8.0 && fabs(v.bounds.size.height - ms.height) < 8.0 && fabs(v.layer.cornerRadius - R) > 0.5) {
+            double lgShapeR = -1.0;
+            @try { if ([v respondsToSelector:NSSelectorFromString(@"lgShapeCornerRadius")]) lgShapeR = [[v valueForKey:@"lgShapeCornerRadius"] doubleValue]; } @catch (__unused NSException *ex) {}
+            if (fabs(v.bounds.size.width - ms.width) < 8.0 && fabs(v.bounds.size.height - ms.height) < 8.0 &&
+                (fabs(v.layer.cornerRadius - R) > 0.5 || (lgShapeR > 12.0 && fabs(lgShapeR - R) > 0.5))) {
                 v.layer.cornerRadius = R;
                 v.layer.cornerCurve = kCACornerCurveContinuous;
                 @try {
