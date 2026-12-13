@@ -2026,9 +2026,9 @@ static UIView *PACBigMakeRoutePicker(void) {
         _title.frame = CGRectMake(m + 2.0 * sc, ty, w - 2.0 * m, ceil(tf.lineHeight));
         _artist.frame = CGRectMake(m + 2.0 * sc, ty + ceil(tf.lineHeight), w - 2.0 * m, ceil(af.lineHeight));
         CGFloat cy = round(h * 0.84), bw = round(42.0 * sc);
-        _prev.frame = CGRectMake(round(w / 2 - 54.0 * sc - bw / 2), cy - bw / 2, bw, bw);
+        _prev.frame = CGRectMake(round(w / 2 - 46.0 * sc - bw / 2), cy - bw / 2, bw, bw);
         _play.frame = CGRectMake(round(w / 2 - bw / 2), cy - bw / 2, bw, bw);
-        _next.frame = CGRectMake(round(w / 2 + 54.0 * sc - bw / 2), cy - bw / 2, bw, bw);
+        _next.frame = CGRectMake(round(w / 2 + 46.0 * sc - bw / 2), cy - bw / 2, bw, bw);
         [self setSymbol:@"backward.fill" size:22 on:_prev];
         [self setSymbol:_playing ? @"pause.fill" : @"play.fill" size:30 on:_play];
         [self setSymbol:@"forward.fill" size:22 on:_next];
@@ -2780,7 +2780,7 @@ static void PACMRUApplyTile(UIView *v) {
     }];
     CGFloat w = v.bounds.size.width, h = v.bounds.size.height;
     CGFloat bw = floor(w * 0.26);
-    NSArray<NSNumber *> *cxs = @[@(w * 0.23), @(w * 0.508), @(w * 0.77)];
+    NSArray<NSNumber *> *cxs = @[@(w * 0.23 - 6.0), @(w * 0.508), @(w * 0.77 + 6.0)];   // 0.8.160: prev/next 6 pt further from play
     [UIView performWithoutAnimation:^{
         for (int i = 0; i < 3; i++) {
             [btns[i].layer removeAllAnimations];
