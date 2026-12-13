@@ -1646,7 +1646,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
 
     CGFloat width = CGRectGetWidth(view.bounds);
     CGFloat y = CGRectGetHeight(view.bounds) / 2;
-    CGFloat spacing = width * 0.29;
+    CGFloat spacing = width * 0.29 + 6.0;   // 0.8.160: prev/next 6 pt further from play
     CGAffineTransform big = CGAffineTransformMakeScale(1.28, 1.28);
     left.transform = big; center.transform = big; right.transform = big;
 

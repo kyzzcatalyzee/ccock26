@@ -2780,7 +2780,7 @@ static void PACMRUApplyTile(UIView *v) {
     }];
     CGFloat w = v.bounds.size.width, h = v.bounds.size.height;
     CGFloat bw = floor(w * 0.26);
-    NSArray<NSNumber *> *cxs = @[@(w * 0.23 - 6.0), @(w * 0.508), @(w * 0.77 + 6.0)];   // 0.8.160: prev/next 6 pt further from play
+    NSArray<NSNumber *> *cxs = @[@(w * 0.23), @(w * 0.508), @(w * 0.77)];   // 0.8.160: prev/next 6 pt further from play
     [UIView performWithoutAnimation:^{
         for (int i = 0; i < 3; i++) {
             [btns[i].layer removeAllAnimations];
