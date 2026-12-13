@@ -1725,6 +1725,9 @@ static void PACInstallGlassFix(void) {
     PACSwizzleAfter(glass, @selector(layoutSubviews), ^(UIView *v) { PACFixGlassRadius(v); });
     PACSwizzleAfter(glass, NSSelectorFromString(@"updateSpecular"), ^(UIView *v) { PACFixGlassRadius(v); });
     PACSwizzleAfter(glass, @selector(didMoveToWindow), ^(UIView *v) { if (v.window) PACFixGlassRadius(v); });
+    // 0.8.160: a module that is held and released: LiquidAss shows its (screen-sized, so left alone) backdrop and shrinks it back to the module; reject it the moment it is module-sized again
+    PACSwizzleAfter(glass, @selector(layoutSubviews), ^(UIView *v) { PACRejectLG(v); });
+    PACSwizzleAfter(glass, NSSelectorFromString(@"updateSpecular"), ^(UIView *v) { PACRejectLG(v); });
     PACSwizzleAfter(glass, @selector(didMoveToSuperview), ^(UIView *v) { PACRejectLG(v); });
     PACSwizzleAfter(glass, @selector(didMoveToWindow), ^(UIView *v) { PACRejectLG(v); });
     for (NSString *cn in @[@"CCUIContentModuleContentContainerView", @"CCUIContentModuleContentContainer"]) {

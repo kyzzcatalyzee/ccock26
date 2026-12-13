@@ -204,7 +204,7 @@ static CGFloat PACCLIQNumPref(NSString *key, CGFloat fallback) {
 
 extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
 @interface PACCLIQGlassView : UIView {
-    CAGradientLayer *_specLayer, *_darkLayer, *_fresnelLayer;
+    CAGradientLayer *_specLayer, *_darkLayer, *_fresnelLayer, *_fresnelMask;
     CAShapeLayer *_specMask, *_darkMask, *_edgeLayer;
     CALayer *_glowLayer;   // 0.8.160: faint light glow just inside the edge
     CAShapeLayer *_glowMask;
@@ -565,6 +565,16 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
             }
             _specLayer.colors = cols;
             _specLayer.locations = locs;
+            // 0.8.160: the top/bottom gradient follows the specular: same left-to-right strength (bright in the middle, fading to the ends)
+            if (!_fresnelMask) {
+                _fresnelMask = [CAGradientLayer layer];
+                _fresnelMask.startPoint = CGPointMake(0.0, 0.5);
+                _fresnelMask.endPoint = CGPointMake(1.0, 0.5);
+            }
+            NSMutableArray *mcols = [NSMutableArray array];
+            for (int k = 0; k < 12; k++) [mcols addObject:(id)[UIColor colorWithWhite:0 alpha:stops[k] / 0.95].CGColor];
+            _fresnelMask.colors = mcols;
+            _fresnelMask.locations = locs;
         } else {
             _specLayer.locations = @[@0.0, @0.10, @0.24, @0.76, @0.90, @1.0];
             _specLayer.colors = @[
@@ -589,8 +599,15 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
     CGRect sr = CGRectInset(rect, inset, inset);
     if (sr.size.width <= 0 || sr.size.height <= 0) sr = rect;
     CGFloat srad = MAX(0.0, radius - inset);
-    _fresnelLayer.hidden = fres <= 0.001;
+    // 0.8.160: the white edge gradient (fresnel glare) belongs to specular 27 only (thin band); specular 26 has none
+    _fresnelLayer.hidden = (fres <= 0.001) || !ios27;
     _fresnelLayer.frame = rect; _fresnelLayer.cornerRadius = radius; _fresnelLayer.cornerCurve = curve; _fresnelLayer.masksToBounds = YES;
+    if (ios27 && _fresnelMask) {
+        _fresnelMask.frame = CGRectMake(0, 0, rect.size.width, rect.size.height);
+        if (_fresnelLayer.mask != _fresnelMask) _fresnelLayer.mask = _fresnelMask;
+    } else if (_fresnelLayer.mask) {
+        _fresnelLayer.mask = nil;
+    }
     _darkLayer.hidden = NO;
     // exactly on the glass edge (an inset left a lighter sliver of glass outside the dark line = a second line)
     _darkLayer.frame = rect;
@@ -634,7 +651,7 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
     CGFloat dx = ios27 ? 0.0 : cos(-3.0 * M_PI / 4.0) * 0.25;
     _darkLayer.startPoint = CGPointMake(0.5 + dx, 0.0); _darkLayer.endPoint = CGPointMake(0.5 - dx, 1.0);
     _fresnelLayer.startPoint = CGPointMake(0.5 + dx * 0.4, 0.0); _fresnelLayer.endPoint = CGPointMake(0.5 - dx * 0.4, 1.0);
-    if (ios27) { _specLayer.startPoint = CGPointMake(0.0, 0.5); _specLayer.endPoint = CGPointMake(1.0, 0.5); _fresnelLayer.hidden = YES; }   // 0.8.160: no glow on the specular (fresnel off in iOS 27 mode)
+    if (ios27) { _specLayer.startPoint = CGPointMake(0.0, 0.5); _specLayer.endPoint = CGPointMake(1.0, 0.5); }   // 0.8.160: no glow on the specular (fresnel off in iOS 27 mode)
     else { _specLayer.startPoint = CGPointMake(0.5 + dx, 0.0); _specLayer.endPoint = CGPointMake(0.5 - dx, 1.0); }
     _darkLayer.startPoint = CGPointMake(0.0, 0.5); _darkLayer.endPoint = CGPointMake(1.0, 0.5);
     [CATransaction commit];
