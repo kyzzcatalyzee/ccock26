@@ -22,7 +22,11 @@
 @property (nonatomic, strong) UIPanGestureRecognizer *panRecognizer;
 @property (nonatomic, assign) CATransform3D baseCollectionSublayerTransform;
 @property (nonatomic, assign) BOOL suspendedForLandscape;
+@property (nonatomic, strong) NSMutableArray<UIView *> *scrubHidden;
 @end
+
+// 0.8.160: a page icon is held / was just released: the page teleports and the grid scales, which must not feed the squeeze driver
+static BOOL gPACCIconScrub = NO;
 
 static BOOL PACCIndicatorIsLandscape(void) {
     CGSize size = UIScreen.mainScreen.bounds.size;
@@ -617,6 +621,11 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
         return;
     }
     _noWin = 0;
+    if (gPACCIconScrub) {   // page icon held: no squeeze from the teleport / scale of the grid; restart the signal afterwards
+        _haveSig = NO; _moving = NO; _target = 0.0; _idle = 0; _lastT = 0.0;
+        if (_p > 0.0) { _p = 0.0; [self applyTo:cv]; }
+        return;
+    }
     CFTimeInterval now = CACurrentMediaTime();
     CGFloat dt = _lastT > 0.0 ? MIN(0.05, MAX(0.001, now - _lastT)) : (1.0 / 60.0);
     _lastT = now;
@@ -1285,9 +1294,43 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     // 0.8.160: page held with the icon: the new page appears at once (no slide), same as the reference tweak
     [collection.view.layer removeAnimationForKey:@"PAnimScrubSlide"];
     if (self.scrubbingActive) {
-        collection.view.layer.transform = CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0);
         collection.view.alpha = self.heldAlphaFactor;
+        collection.view.layer.transform = CATransform3DIdentity;
+        UIView *ov = self.overlay.view;
+        UIView *cvv = collection.view;
+        CGFloat H = ov.bounds.size.height;
+        CGFloat minY = CGFLOAT_MAX, maxY = -CGFLOAT_MAX;
+        if (!self.scrubHidden) self.scrubHidden = [NSMutableArray array];
+        NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:cvv];
+        NSUInteger seen = 0;
+        while (q.count && seen++ < 400) {
+            UIView *x = q.firstObject; [q removeObjectAtIndex:0];
+            for (UIView *v in x.subviews) {
+                NSString *n = NSStringFromClass(v.class);
+                BOOL target = [n isEqualToString:@"CCUIContentModuleContainerView"] || [n isEqualToString:@"CCAConnectivityTile"] ||
+                              v.tag == kMediaPlayerTag || v.tag == kPromoPageTag;
+                if (!target) { if (v.tag != kPageIndicatorTag && v.tag != kQuickAccessTag) [q addObject:v]; continue; }
+                if (v.bounds.size.height < 1.0) continue;
+                BOOL mine = [self.scrubHidden containsObject:v];
+                if (mine) { v.hidden = NO; [self.scrubHidden removeObject:v]; }
+                CGRect r = [v convertRect:v.bounds toView:ov];
+                CGFloat mid = CGRectGetMidY(r);
+                if (mid < 0.0 || mid > H) {
+                    if (!v.hidden) { v.hidden = YES; [self.scrubHidden addObject:v]; }
+                    continue;
+                }
+                if (v.alpha > 0.05 && !v.hidden) { minY = MIN(minY, CGRectGetMinY(r)); maxY = MAX(maxY, CGRectGetMaxY(r)); }
+            }
+        }
+        CGFloat ty = 0.0;
+        if (maxY > minY) {
+            CGFloat c1 = (minY + maxY) * 0.5;
+            CGFloat a = [cvv.superview convertPoint:cvv.center toView:ov].y;
+            ty = (c1 - a) * (1.0 - self.jelloScaleY);   // scale about the content centre: the grid stays centred where it was
+        }
+        collection.view.layer.transform = CATransform3DConcat(CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0), CATransform3DMakeTranslation(0.0, ty, 0.0));
     } else {
+        if (self.scrubHidden.count) { for (UIView *v in self.scrubHidden) v.hidden = NO; [self.scrubHidden removeAllObjects]; }
         collection.view.layer.transform = CATransform3DIdentity;
         collection.view.alpha = 1.0;
     }
@@ -1304,6 +1347,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     self.transitionActive = YES;
     self.scrubbingActive = YES;
+    gPACCIconScrub = YES;
     self.dragging = NO;
     self.interactiveStartPage = MIN(startPage, self.pageCount - 1);
     self.currentPage = self.interactiveStartPage;
@@ -1361,6 +1405,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     BOOL changedPage = (candidate != previousCandidate);
     if (changedPage) Haptic();
     CGFloat pageTension = physicsProgress - visualProgress;
+    (void)pageTension;
 
     self.previousRawProgress = physicsProgress;
     self.lastSampleTime = now;
@@ -1399,22 +1444,18 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         self.interactiveTranslation = translationTarget;
     }
 
-    CGFloat entrance = self.interactiveBeganTime > 0.0
-        ? MIN(1.0, MAX(0.0, (CACurrentMediaTime() - self.interactiveBeganTime) / 0.26)) : 1.0;
-    entrance = entrance * entrance * entrance * (entrance * (entrance * 6.0 - 15.0) + 10.0);
-    // holding the page icon: the grid shrinks to 0.70 (and dims to 0.70) and springs back to full size 1.0 when the icon is released
-    self.heldScale = 1.0 - 0.30 * entrance;
-    self.heldAlphaFactor = 1.0 - 0.30 * entrance;
-
-    CGFloat jelloInput = self.filteredVelocity * 0.0030 + pageTension * 0.022;
-    CGFloat jello = MIN(0.025, MAX(-0.025, jelloInput)) * entrance;
-    self.jelloScaleX = (1.0 - jello * 0.42) * self.heldScale;
-    self.jelloScaleY = (1.0 + jello) * self.heldScale;
+    // 0.8.160: holding the icon: the grid is at its held size at once (0.75, no small-to-big ramp), no jello, no up / down drift
+    self.interactiveTranslation = 0.0;
+    self.heldScale = 0.75;
+    self.heldAlphaFactor = 0.70;
+    self.jelloScaleX = self.heldScale;
+    self.jelloScaleY = self.heldScale;
 
     [self applyPageTransform];
     if (changedPage) {
         // 0.8.160: held icon: the other pages vanish at once (a 0.35 s fade left the neighbouring pages visible around the shrunk grid)
         [PACC.shared syncModuleVisibilityForOverlay:self.overlay animated:NO];
+        [self applyPageTransform];   // re-measure with the new page visible
         CCAMediaPlayerView *player = (CCAMediaPlayerView *)[collection.view viewWithTag:kMediaPlayerTag];
         if (player) {
             CGFloat targetAlpha = ((NSInteger)candidate == PACCMediaPageIndex()) ? 1.0 : 0.0;
@@ -1483,17 +1524,11 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     // ending a hold: the slide, the spring from the held size back to 1.0 and the fade back to full opacity (no squeeze, no cascade)
     (void)cascadeFrom;
-    CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
+    if (self.scrubHidden.count) { for (UIView *hv in self.scrubHidden) hv.hidden = NO; [self.scrubHidden removeAllObjects]; }
+    (void)fromTrans; (void)fromAlpha; (void)curve;   // 0.8.160: no small-to-big effect when the icon is released: back at full size at once
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
     PACCClearModuleBounce(collection.view);
     [collection.view.layer removeAnimationForKey:@"PAnimScrubSlide"];
-    PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
-    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-    fade.fromValue = @(fromAlpha);
-    fade.toValue = @1.0;
-    fade.duration = 0.30;
-    fade.timingFunction = curve;
-    [collection.view.layer addAnimation:fade forKey:@"PAnimScrubOpacity"];
     [PACC.shared layoutPageIndicatorForOverlay:self.overlay];
 
     NSUInteger token = ++self.animationToken;
@@ -1506,6 +1541,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
         strongSelf.transitionActive = NO;
         strongSelf.scrubbingActive = NO;
+        gPACCIconScrub = NO;
         strongSelf.dragging = NO;
         strongSelf.savedCollectionView = nil;
         strongSelf.heldScale = 1.0;
@@ -1592,6 +1628,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         self.animationToken++;
         self.transitionActive = NO;
         self.scrubbingActive = NO;
+        gPACCIconScrub = NO;
     }
 
     [self beginInteractiveTransitionWithStartPage:self.currentPage];
