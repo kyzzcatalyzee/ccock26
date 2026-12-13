@@ -474,7 +474,7 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
 
     CGFloat maxAlpha = MAX(0.0, MIN(1.0, PACCLIQNumPref(@"ControlCenter.SpecularOpacity", 0.85)));
     CGFloat fres = MAX(0.0, MIN(1.0, PACCLIQNumPref(@"Renderer.FresnelGlareStrength", 0.5)));
-    CGFloat glare = MIN(1.0, fres * 0.50 * maxAlpha * (PACCLIQSpecularIOS27() ? 0.45 : 1.0));   // 0.8.160: iOS 27 mode: much fainter, 0.21 fogged whole modules white
+    CGFloat glare = MIN(1.0, fres * 0.50 * maxAlpha * (PACCLIQSpecularIOS27() ? 1.0 : 1.0));   // 0.8.160: iOS 27 mode: thin band only, so full strength is visible without fogging
     id clear = (id)UIColor.clearColor.CGColor;
     const CGFloat edgeW = 1.0, specW = 0.85, inset = 1.0;
 
@@ -798,7 +798,12 @@ BOOL PACCLIQViewHasLG(UIView *host) {
 }
 
 // the opened Connectivity (PACBigConn, tag 190200) has no panel background: no glass on any host above it
+extern BOOL PACCHostInBigConnModule(UIView *host);
 static BOOL PACCLIQHostHasExpandedConn(UIView *host) {
+    if (PACCHostInBigConnModule(host)) {
+        for (UIView *sv in [host.subviews copy]) if ([sv isKindOfClass:PACCLIQGlassView.class]) { sv.layer.filters = nil; [sv removeFromSuperview]; }
+        return YES;
+    }
     // only within the module that holds the visible opened Connectivity: stop at the module container (walking further up matched every module)
     int up = 0;
     for (UIView *a = host; a && up < 14; a = a.superview, up++) {

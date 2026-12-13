@@ -283,6 +283,7 @@ static NSArray<UIView *> *PACCompactGlyphHosts(UIView *view);
 static void PACEnforceCC18Glyph(UIViewController *m);
 static void PACStartLGSweeper(void);
 static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback);
+extern "C" BOOL PACCHostInBigConnModule(UIView *host);
 static BOOL PACHostHasBigConn(UIView *host);
 static void PACLayoutModuleIcon(UIViewController *m);
 static void PACRestoreModuleIcon(UIViewController *m);
@@ -1659,7 +1660,22 @@ static void PACSwizzleAfter(Class c, SEL sel, void (^after)(UIView *)) {
 // 0.8.160: reject the LiquidAss material at the source: an LGLiveBackdropView that is added anywhere inside the Control Center is neutralised right
 // away (own PACCLIQ glass takes its host, the view is hidden at once and removed), so it never has a chance to be drawn.
 // the opened Connectivity (our PACBigConn, tag 190200) has no panel background: never put own glass on the host of such a view
+// 0.8.160: host lies in an opened (big) Connectivity module: no glass / background at all (works before BigConn exists too)
+extern "C" BOOL PACCHostInBigConnModule(UIView *host) {
+    int up = 0;
+    for (UIView *a = host; a && up < 16; a = a.superview, up++) {
+        if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) {
+            id r = a.nextResponder;
+            if (![r isKindOfClass:UIViewController.class]) return NO;
+            NSString *mid = PACMid((UIViewController *)r);
+            return mid && PACCBigKind(mid) == 1 && a.bounds.size.height > 300.0;
+        }
+    }
+    return NO;
+}
+
 static BOOL PACHostHasBigConn(UIView *host) {
+    if (PACCHostInBigConnModule(host)) return YES;
     int up = 0;
     for (UIView *a = host; a && up < 14; a = a.superview, up++) {
         UIView *m = [a viewWithTag:190200];
