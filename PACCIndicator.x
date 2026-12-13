@@ -24,10 +24,40 @@
 @property (nonatomic, assign) BOOL suspendedForLandscape;
 @property (nonatomic, strong) NSMutableArray<UIView *> *scrubHidden;
 @property (nonatomic, assign) BOOL heldEntering;
+@property (nonatomic, assign) CGFloat heldTX;
+@property (nonatomic, assign) CGFloat heldTY;
+@property (nonatomic, assign) BOOL heldHaveT;
 @end
 
 // 0.8.160: a page icon is held / was just released: the page teleports and the grid scales, which must not feed the squeeze driver
 static BOOL gPACCIconScrub = NO;
+
+
+// 0.8.160c: bounding box (in the overlay's coordinates, with the layer transforms as they are right now) of the visible content of the page grid
+__attribute__((unused)) static BOOL PACCHeldContentBox(UIView *cvv, UIView *ov, CGRect *out) {
+    CGFloat H = ov.bounds.size.height;
+    CGRect box = CGRectNull;
+    NSMutableArray<NSDictionary *> *q = [NSMutableArray arrayWithObject:@{@"v": cvv, @"d": @0}];
+    NSUInteger seen = 0;
+    while (q.count && seen++ < 600) {
+        NSDictionary *e = q.firstObject; [q removeObjectAtIndex:0];
+        UIView *x = e[@"v"]; int d = [e[@"d"] intValue];
+        for (UIView *v in x.subviews) {
+            if (v.hidden || v.alpha < 0.05 || v.tag == kPageIndicatorTag || v.tag == kQuickAccessTag) continue;
+            CGSize z = v.bounds.size;
+            if (z.width >= 40.0 && z.height >= 40.0 && z.width <= 480.0 && z.height <= 700.0) {
+                CGRect r = [v convertRect:v.bounds toView:ov];
+                CGFloat mid = CGRectGetMidY(r);
+                if (mid >= 0.0 && mid <= H && CGRectGetMidX(r) >= 0.0 && CGRectGetMidX(r) <= ov.bounds.size.width) box = CGRectUnion(box, r);
+                continue;   // do not descend into a counted view
+            }
+            if (d < 5) [q addObject:@{@"v": v, @"d": @(d + 1)}];
+        }
+    }
+    if (CGRectIsNull(box)) return NO;
+    if (out) *out = box;
+    return YES;
+}
 
 static BOOL PACCIndicatorIsLandscape(void) {
     CGSize size = UIScreen.mainScreen.bounds.size;
@@ -1323,20 +1353,13 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                 if (v.alpha > 0.05 && !v.hidden) { minY = MIN(minY, CGRectGetMinY(r)); maxY = MAX(maxY, CGRectGetMaxY(r)); minX = MIN(minX, CGRectGetMinX(r)); maxX = MAX(maxX, CGRectGetMaxX(r)); }
             }
         }
+        // 0.8.160e: back to the plain scale about the view's own anchor (the position the user had before: "versi dulu pas posisinya"); no extra shift
         CGFloat ty = 0.0, tx = 0.0;
-        {
-            // 0.8.160: scale about the SCREEN centre (the collection view is 552 x 1492 and its own centre is far below the screen centre, so a plain
-            // scale drifted left / up; the measured content extent was also unreliable on the grid pages)
-            CGPoint a = [cvv.superview convertPoint:cvv.center toView:ov];
-            CGPoint P = CGPointMake(ov.bounds.size.width * 0.5, ov.bounds.size.height * 0.5);
-            tx = (P.x - a.x) * (1.0 - self.jelloScaleX);
-            ty = (P.y - a.y) * (1.0 - self.jelloScaleY);
-        }
         {
             static int sHeldLog;
             if (self.heldEntering) sHeldLog = 0;
             if (sHeldLog++ < 6)
-                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160c scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
+                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160e scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
                              self.jelloScaleX, self.jelloScaleY, tx, ty, minX, maxX, minY, maxY, (unsigned long)self.scrubHidden.count,
                              NSStringFromCGRect(cvv.frame), NSStringFromCGPoint([cvv.superview convertPoint:cvv.center toView:ov])]);
         }
@@ -1378,6 +1401,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     self.scrubbingActive = YES;
     gPACCIconScrub = YES;
     self.heldEntering = YES;
+    self.heldHaveT = NO;
     self.dragging = NO;
     self.interactiveStartPage = MIN(startPage, self.pageCount - 1);
     self.currentPage = self.interactiveStartPage;
