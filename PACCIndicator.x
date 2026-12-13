@@ -23,6 +23,7 @@
 @property (nonatomic, assign) CATransform3D baseCollectionSublayerTransform;
 @property (nonatomic, assign) BOOL suspendedForLandscape;
 @property (nonatomic, strong) NSMutableArray<UIView *> *scrubHidden;
+@property (nonatomic, assign) BOOL heldEntering;
 @end
 
 // 0.8.160: a page icon is held / was just released: the page teleports and the grid scales, which must not feed the squeeze driver
@@ -1299,7 +1300,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         UIView *ov = self.overlay.view;
         UIView *cvv = collection.view;
         CGFloat H = ov.bounds.size.height;
-        CGFloat minY = CGFLOAT_MAX, maxY = -CGFLOAT_MAX;
+        CGFloat minY = CGFLOAT_MAX, maxY = -CGFLOAT_MAX, minX = CGFLOAT_MAX, maxX = -CGFLOAT_MAX;
         if (!self.scrubHidden) self.scrubHidden = [NSMutableArray array];
         NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:cvv];
         NSUInteger seen = 0;
@@ -1319,16 +1320,34 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                     if (!v.hidden) { v.hidden = YES; [self.scrubHidden addObject:v]; }
                     continue;
                 }
-                if (v.alpha > 0.05 && !v.hidden) { minY = MIN(minY, CGRectGetMinY(r)); maxY = MAX(maxY, CGRectGetMaxY(r)); }
+                if (v.alpha > 0.05 && !v.hidden) { minY = MIN(minY, CGRectGetMinY(r)); maxY = MAX(maxY, CGRectGetMaxY(r)); minX = MIN(minX, CGRectGetMinX(r)); maxX = MAX(maxX, CGRectGetMaxX(r)); }
             }
         }
-        CGFloat ty = 0.0;
-        if (maxY > minY) {
-            CGFloat c1 = (minY + maxY) * 0.5;
-            CGFloat a = [cvv.superview convertPoint:cvv.center toView:ov].y;
-            ty = (c1 - a) * (1.0 - self.jelloScaleY);   // scale about the content centre: the grid stays centred where it was
+        CGFloat ty = 0.0, tx = 0.0;
+        if (maxY > minY && maxX > minX) {
+            CGPoint a = [cvv.superview convertPoint:cvv.center toView:ov];
+            CGFloat c1y = (minY + maxY) * 0.5, c1x = (minX + maxX) * 0.5;
+            ty = (c1y - a.y) * (1.0 - self.jelloScaleY);   // scale about the content centre: the grid stays centred where it was (also sideways)
+            tx = (c1x - a.x) * (1.0 - self.jelloScaleX);
         }
-        collection.view.layer.transform = CATransform3DConcat(CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0), CATransform3DMakeTranslation(0.0, ty, 0.0));
+        CATransform3D held = CATransform3DConcat(CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0), CATransform3DMakeTranslation(tx, ty, 0.0));
+        CGFloat fromAlpha = cvv.layer.opacity;
+        collection.view.layer.transform = held;
+        if (self.heldEntering) {
+            // 0.8.160: small effect on touch: the grid shrinks and dims into the held state (ramp, not a jump)
+            self.heldEntering = NO;
+            CABasicAnimation *es = [CABasicAnimation animationWithKeyPath:@"transform"];
+            es.fromValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+            es.toValue = [NSValue valueWithCATransform3D:held];
+            es.duration = 0.26; es.fillMode = kCAFillModeBackwards;
+            es.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.18 :0.88 :0.20 :1.0];
+            [collection.view.layer addAnimation:es forKey:@"PAnimHeldIn"];
+            CABasicAnimation *ea = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            ea.fromValue = @1.0; ea.toValue = @(self.heldAlphaFactor);
+            ea.duration = 0.26; ea.fillMode = kCAFillModeBackwards;
+            [collection.view.layer addAnimation:ea forKey:@"PAnimHeldInAlpha"];
+        }
+        (void)fromAlpha;
     } else {
         if (self.scrubHidden.count) { for (UIView *v in self.scrubHidden) v.hidden = NO; [self.scrubHidden removeAllObjects]; }
         collection.view.layer.transform = CATransform3DIdentity;
@@ -1348,6 +1367,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     self.transitionActive = YES;
     self.scrubbingActive = YES;
     gPACCIconScrub = YES;
+    self.heldEntering = YES;
     self.dragging = NO;
     self.interactiveStartPage = MIN(startPage, self.pageCount - 1);
     self.currentPage = self.interactiveStartPage;
@@ -1525,10 +1545,20 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     // ending a hold: the slide, the spring from the held size back to 1.0 and the fade back to full opacity (no squeeze, no cascade)
     (void)cascadeFrom;
     if (self.scrubHidden.count) { for (UIView *hv in self.scrubHidden) hv.hidden = NO; [self.scrubHidden removeAllObjects]; }
-    (void)fromTrans; (void)fromAlpha; (void)curve;   // 0.8.160: no small-to-big effect when the icon is released: back at full size at once
+    // 0.8.160: released: the grid grows back from the held size (spring) and fades back to full opacity; no squeeze
+    CGFloat heldX = fromTrans.m11, heldY = fromTrans.m22;
+    [collection.view.layer removeAnimationForKey:@"PAnimHeldIn"];
+    [collection.view.layer removeAnimationForKey:@"PAnimHeldInAlpha"];
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
     PACCClearModuleBounce(collection.view);
     [collection.view.layer removeAnimationForKey:@"PAnimScrubSlide"];
+    PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @(fromAlpha);
+    fade.toValue = @1.0;
+    fade.duration = 0.30;
+    fade.timingFunction = curve;
+    [collection.view.layer addAnimation:fade forKey:@"PAnimScrubOpacity"];
     [PACC.shared layoutPageIndicatorForOverlay:self.overlay];
 
     NSUInteger token = ++self.animationToken;
