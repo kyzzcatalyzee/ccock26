@@ -2428,7 +2428,8 @@ void PACCBigStyle(UIViewController *m, NSString *mid, NSUInteger w, NSUInteger h
     if (musicExp) {
         // the expanded host is the whole screen: the Music card is the 4x7 size (342 x 600) centred in it, not stretched over everything
         CGFloat hw = CGRectGetWidth(host.bounds), hh = CGRectGetHeight(host.bounds);
-        CGFloat cw = MIN(342.0, hw), ch = MIN(600.0, hh);
+        CGFloat wr = MIN(1.0, MIN(hw, hh) / 414.0);   // 0.8.160n: 375pt phones: same proportion as the 8 Plus (the card was too wide there)
+        CGFloat cw = MIN(342.0 * wr, hw), ch = MIN(600.0 * wr, hh);
         wantFrame = CGRectMake((hw - cw) * 0.5, (hh - ch) * 0.5, cw, ch);
     }
     if (!CGRectEqualToRect(bv.frame, wantFrame)) bv.frame = wantFrame;
