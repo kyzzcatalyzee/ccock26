@@ -809,7 +809,7 @@ static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGF
         double pp = 1.0;
         SEL pps = NSSelectorFromString(@"presentationProgress");
         if (state && [state respondsToSelector:pps]) pp = ((double (*)(id, SEL))objc_msgSend)(state, pps);
-        if (sStockLog < 120) {
+        if (sStockLog < 0) {
             sStockLog++;
             if (sStockLog == 1 && state) {   // once: which selectors the state object has (the progress selector may be named differently on this iOS)
                 NSMutableString *ms = [NSMutableString stringWithFormat:@"stock slide state %@:", NSStringFromClass([state class])];
@@ -843,7 +843,7 @@ static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGF
 static id (*PACCOrigBatch_##NAME)(id, SEL, id, id) = NULL; \
 static id PACCHookBatch_##NAME(id self, SEL _cmd, id st, id prev) { \
     static NSUInteger n = 0; \
-    if (n < 60) { n++; double pp = -1, pv = -1; SEL ps = NSSelectorFromString(@"presentationProgress"); \
+    if (n < 0) { n++; double pp = -1, pv = -1; SEL ps = NSSelectorFromString(@"presentationProgress"); \
         if (st && [st respondsToSelector:ps]) pp = ((double (*)(id, SEL))objc_msgSend)(st, ps); \
         if (prev && [prev respondsToSelector:ps]) pv = ((double (*)(id, SEL))objc_msgSend)(prev, ps); \
         PACCSizeLog([NSString stringWithFormat:@"provider " #NAME " batch p %.3f prev %.3f", pp, pv]); } \
@@ -856,7 +856,7 @@ static CGAffineTransform (*PACCOrigSBTransform)(id, SEL, id, CGFloat) = NULL;
 static CGAffineTransform PACCSBTransformHook(id self, SEL _cmd, id state, CGFloat h) {
     CGAffineTransform t = PACCOrigSBTransform(self, _cmd, state, h);
     static NSUInteger n = 0;
-    if (n < 80) { n++; double pp = -1; SEL ps = NSSelectorFromString(@"presentationProgress");
+    if (n < 0) { n++; double pp = -1; SEL ps = NSSelectorFromString(@"presentationProgress");
         if (state && [state respondsToSelector:ps]) pp = ((double (*)(id, SEL))objc_msgSend)(state, ps);
         PACCSizeLog([NSString stringWithFormat:@"statusbar provider transform p %.3f ty %.1f h %.1f", pp, t.ty, h]); }
     return t;
@@ -1304,7 +1304,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
 }
 - (void)updatePresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
     %orig;
-    { static NSUInteger sUpLog = 0; if (sUpLog < 60) { sUpLog++; PACCSizeLog([NSString stringWithFormat:@"updatePresentation tr %.1f,%.1f vel %.1f,%.1f", tr.x, tr.y, vel.x, vel.y]); } }
+    { static NSUInteger sUpLog = 0; if (sUpLog < 0) { sUpLog++; PACCSizeLog([NSString stringWithFormat:@"updatePresentation tr %.1f,%.1f vel %.1f,%.1f", tr.x, tr.y, vel.x, vel.y]); } }
     if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
 }
 - (void)_handleDismissalPanGestureRecognizer:(UIPanGestureRecognizer *)g {
