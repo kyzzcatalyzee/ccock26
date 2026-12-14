@@ -838,6 +838,56 @@ static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGF
     return t;
 }
 
+// 0.8.160y: log-only hooks on the iOS 16 presentation providers: which one is active and what progress / transform it asks for
+#define PACC_PROV_LOG(NAME) \
+static id (*PACCOrigBatch_##NAME)(id, SEL, id, id) = NULL; \
+static id PACCHookBatch_##NAME(id self, SEL _cmd, id st, id prev) { \
+    static NSUInteger n = 0; \
+    if (n < 60) { n++; double pp = -1, pv = -1; SEL ps = NSSelectorFromString(@"presentationProgress"); \
+        if (st && [st respondsToSelector:ps]) pp = ((double (*)(id, SEL))objc_msgSend)(st, ps); \
+        if (prev && [prev respondsToSelector:ps]) pv = ((double (*)(id, SEL))objc_msgSend)(prev, ps); \
+        PACCSizeLog([NSString stringWithFormat:@"provider " #NAME " batch p %.3f prev %.3f", pp, pv]); } \
+    return PACCOrigBatch_##NAME(self, _cmd, st, prev); \
+}
+PACC_PROV_LOG(SlideUp)
+PACC_PROV_LOG(StatusBar)
+PACC_PROV_LOG(ScaleFade)
+static CGAffineTransform (*PACCOrigSBTransform)(id, SEL, id, CGFloat) = NULL;
+static CGAffineTransform PACCSBTransformHook(id self, SEL _cmd, id state, CGFloat h) {
+    CGAffineTransform t = PACCOrigSBTransform(self, _cmd, state, h);
+    static NSUInteger n = 0;
+    if (n < 80) { n++; double pp = -1; SEL ps = NSSelectorFromString(@"presentationProgress");
+        if (state && [state respondsToSelector:ps]) pp = ((double (*)(id, SEL))objc_msgSend)(state, ps);
+        PACCSizeLog([NSString stringWithFormat:@"statusbar provider transform p %.3f ty %.1f h %.1f", pp, t.ty, h]); }
+    return t;
+}
+static void PACCInstallProviderLogHooks(void) {
+    static BOOL done = NO;
+    if (done) return;
+    done = YES;
+    SEL bs = NSSelectorFromString(@"animationBatchForTransitionState:previousTransitionState:");
+    struct { const char *cn; IMP hook; IMP *orig; } L[] = {
+        { "CCUIOverlaySlideUpPresentationProvider", (IMP)PACCHookBatch_SlideUp, (IMP *)&PACCOrigBatch_SlideUp },
+        { "CCUIOverlayStatusBarPresentationProvider", (IMP)PACCHookBatch_StatusBar, (IMP *)&PACCOrigBatch_StatusBar },
+        { "CCUIOverlayScaleFadePresentationProvider", (IMP)PACCHookBatch_ScaleFade, (IMP *)&PACCOrigBatch_ScaleFade },
+    };
+    for (int i = 0; i < 3; i++) {
+        Class c = NSClassFromString([NSString stringWithUTF8String:L[i].cn]);
+        Method m = c ? class_getInstanceMethod(c, bs) : NULL;
+        if (!m || method_getNumberOfArguments(m) != 4) { PACCSizeLog([NSString stringWithFormat:@"provider log hook: %s batch method missing", L[i].cn]); continue; }
+        char *rt = method_copyReturnType(m); BOOL okRet = rt && rt[0] == '@'; free(rt);
+        if (!okRet) continue;
+        *L[i].orig = method_getImplementation(m);
+        method_setImplementation(m, L[i].hook);
+    }
+    Class sb = NSClassFromString(@"CCUIOverlayStatusBarPresentationProvider");
+    Method tm = sb ? class_getInstanceMethod(sb, NSSelectorFromString(@"_transformForTransitionState:rubberBandingHeight:")) : NULL;
+    if (tm) {
+        char *rt = method_copyReturnType(tm); BOOL ok = rt && strncmp(rt, "{CGAffineTransform", 18) == 0 && method_getNumberOfArguments(tm) == 4; free(rt);
+        if (ok) { PACCOrigSBTransform = (CGAffineTransform (*)(id, SEL, id, CGFloat))method_getImplementation(tm); method_setImplementation(tm, (IMP)PACCSBTransformHook); }
+    }
+}
+
 static void PACCInstallProviderHook(void) {
     static BOOL done = NO;
     if (done) return;
@@ -1323,6 +1373,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     gPACCPState = state;
     PACCDumpOverlayMethods();
     PACCInstallProviderHook();
+    PACCInstallProviderLogHooks();
     PACCInstallRectLogs();
 
     BOOL notched = (CGRectGetHeight(UIScreen.mainScreen.bounds) >= 800.0);
