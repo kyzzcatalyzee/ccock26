@@ -1369,6 +1369,15 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             if (c0y < H * 0.35 || c0y > H * 0.65) c0y = H * 0.5 + 24.0;
             CGFloat sx = self.jelloScaleX, sy = self.jelloScaleY;
             tx = (1.0 - sx) * (W * 0.5 - ap.x);
+            {   // 0.8.160p: log (414pt, pstate 1->2 while holding) shows the grid inside the 552pt layout sitting ~60pt left of the centre: centre it from the measured content box
+                static CGFloat sLastTX = 0.0; static BOOL sHaveTX = NO;
+                if (self.heldEntering) sHaveTX = NO;
+                CGFloat cx0 = ok0 ? CGRectGetMidX(box0) : -1.0;
+                if (ok0 && cx0 > W * 0.2 && cx0 < W * 0.8) {
+                    tx = W * 0.5 - ap.x - sx * (cx0 - ap.x);
+                    sLastTX = tx; sHaveTX = YES;
+                } else if (sHaveTX) tx = sLastTX;
+            }
             ty = H * 0.5 - ap.y - sy * (c0y - ap.y);
             collection.view.layer.transform = CATransform3DConcat(CATransform3DMakeScale(sx, sy, 1.0), CATransform3DMakeTranslation(tx, ty, 0.0));
             static int sBoxLog;

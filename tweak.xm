@@ -804,7 +804,8 @@ static NSUInteger gPACCTfLogCount = 0;
 // translation proportional to (1 - presentationProgress), so the stock animation itself lands lower.
 static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGFloat h) {
     CGAffineTransform t = PACCOrigSlideTransform(self, _cmd, state, h);
-    if (!gEnabled) return t;   // 0.8.160m: opening gets the same extra drop as closing, so it starts exactly where the close landed (no hold at the stock position)
+    volatile BOOL extraDropOn = NO;   // 0.8.160q: stock iOS motion only, no extra drop (open or close); set YES to bring it back
+    if (!extraDropOn || !gEnabled) return t;   // 0.8.160m: opening gets the same extra drop as closing, so it starts exactly where the close landed (no hold at the stock position)
     BOOL land = PACCLandscapeNow();
     double p = 1.0;
     SEL ps = NSSelectorFromString(@"presentationProgress");
@@ -1861,8 +1862,10 @@ static void PACCCenterExpanded(UIViewController *vc, int attempt) {
         if ([me respondsToSelector:es]) exp = ((BOOL (*)(id, SEL))objc_msgSend)(me, es);
         UIView *cv = content.view;
         UIView *wrap = cv.superview;
-        const CGFloat kWant = 600.0;
-        const CGFloat kWantW = 342.0;
+        CGFloat kWr = MIN(1.0, me.view.bounds.size.width / 414.0 * 1.028);   // 0.8.160r: 375pt phones get the 8 Plus proportion (fit scale there is 0.885)
+        if (me.view.bounds.size.width > me.view.bounds.size.height) kWr = 1.0;
+        const CGFloat kWant = 600.0 * kWr;
+        const CGFloat kWantW = 342.0 * kWr;
         if (gEnabled && exp && wrap && wrap != me.view && CGAffineTransformIsIdentity(wrap.transform) &&
             me.view.bounds.size.width < me.view.bounds.size.height &&
             wrap.bounds.size.height > 300.0 &&

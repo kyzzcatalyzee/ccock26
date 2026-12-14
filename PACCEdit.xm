@@ -7160,6 +7160,31 @@ static void PACEnforceCC18Glyph(UIViewController *m) {
 
 // 0.8.160: iOS 15: the CABackdropLayer (vibrancy copy with a shape mask) of the CC18 packages renders as a ghost rectangle / nothing, leaving only
 // the plain shape layers (a lone yellow bar for Low Power). Replace every backdrop layer by a plain shape layer with the mask path (white, tinted when on).
+// 0.8.160l: a backdrop whose mask is a plain CALayer holding shape layers (Orientation Lock's circular arrow): copy the shapes and paint them with the flat colour
+static CALayer *PACCC18CloneMaskShapes(CALayer *src, CGColorRef col) {
+    CALayer *d = [src isKindOfClass:CAShapeLayer.class] ? [CAShapeLayer layer] : [CALayer layer];
+    d.bounds = src.bounds;
+    d.position = src.position;
+    d.anchorPoint = src.anchorPoint;
+    d.transform = src.transform;
+    d.opacity = src.opacity;
+    d.hidden = src.hidden;
+    if ([src isKindOfClass:CAShapeLayer.class]) {
+        CAShapeLayer *a = (CAShapeLayer *)src, *b = (CAShapeLayer *)d;
+        b.path = a.path;
+        b.lineWidth = a.lineWidth;
+        b.lineCap = a.lineCap;
+        b.lineJoin = a.lineJoin;
+        b.fillRule = a.fillRule;
+        b.strokeStart = a.strokeStart;
+        b.strokeEnd = a.strokeEnd;
+        b.fillColor = a.fillColor ? col : NULL;
+        b.strokeColor = a.strokeColor ? col : NULL;
+    }
+    for (CALayer *c in src.sublayers) [d addSublayer:PACCC18CloneMaskShapes(c, col)];
+    return d;
+}
+
 static void PACCC18FlattenBackdrops(CALayer *l, BOOL on, UIColor *tint) {
     Class bd = NSClassFromString(@"CABackdropLayer");
     if (!l || !bd) return;
@@ -7182,6 +7207,24 @@ static void PACCC18FlattenBackdrops(CALayer *l, BOOL on, UIColor *tint) {
                 }
                 CGColorRef col = (on && tint ? [tint colorWithAlphaComponent:0.9] : [UIColor colorWithWhite:1.0 alpha:0.45]).CGColor;
                 flat.fillColor = col;
+            }
+            else if (m && m.sublayers.count) {
+                CGColorRef col = (on && tint ? [tint colorWithAlphaComponent:0.9] : [UIColor colorWithWhite:1.0 alpha:0.45]).CGColor;
+                CALayer *holder = nil;
+                for (CALayer *o in l.sublayers) if ([o.name isEqualToString:nm] && objc_getAssociatedObject(o, kPACFlatSrcKey) == sub) { holder = o; break; }
+                if (holder) {
+                    for (CALayer *c in [holder.sublayers copy]) [c removeFromSuperlayer];
+                } else {
+                    holder = [CALayer layer];
+                    holder.name = nm;
+                    objc_setAssociatedObject(holder, kPACFlatSrcKey, sub, OBJC_ASSOCIATION_ASSIGN);
+                    holder.bounds = sub.bounds;
+                    holder.position = sub.position;
+                    holder.anchorPoint = sub.anchorPoint;
+                    holder.transform = sub.transform;
+                    [l insertSublayer:holder below:sub];
+                }
+                for (CALayer *c in m.sublayers) [holder addSublayer:PACCC18CloneMaskShapes(c, col)];
             }
             sub.hidden = YES;
             sub.opacity = 0.0f;
