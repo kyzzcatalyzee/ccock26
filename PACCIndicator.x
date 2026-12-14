@@ -558,7 +558,12 @@ __attribute__((unused)) static void PACCSqueezeLeaves(UIView *root, CGSize cs, N
         } else if (depth < 4) PACCSqueezeLeaves(c, cs, out, depth + 1);
     }
 }
-static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
+// 0.8.160ae: no animation at all. The squeeze is a plain value set on the module's CONTENT (sublayerTransform, about the module's own centre), so it never
+// touches the module's own transform that stock iOS moves/animates (the downward move of a pulled CC stays untouched). Inner boxes use their own transform.
+static void PACCSqueezeSet(CALayer *l, CATransform3D t) { l.transform = t; }
+static void PACCSqueezeSetModule(CALayer *l, CATransform3D t) { l.sublayerTransform = t; }
+// 0.8.160ag: the PAGE SWIPE / page icon tap squeeze is back to the old way (absolute transform animation on the module), only the CC pull squeeze is plain
+static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
     CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform"];
     NSValue *val = [NSValue valueWithCATransform3D:t];
     a.fromValue = val; a.toValue = val;
@@ -575,8 +580,9 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
     if (off) {
         for (NSDictionary *d in _tiles) {
             UIView *v = d[@"v"];
+            v.layer.sublayerTransform = CATransform3DIdentity;
             [v.layer removeAnimationForKey:@"pacSq"];
-            for (UIView *l in d[@"inner"]) [l.layer removeAnimationForKey:@"pacSq"];
+            for (UIView *l in d[@"inner"]) { l.layer.transform = CATransform3DIdentity; [l.layer removeAnimationForKey:@"pacSq"]; }
         }
         _tiles = nil; _applied = 0.0;
         [CATransaction commit];
@@ -604,7 +610,7 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
                 for (UIView *c in d[@"inner"]) PACCSqueezeSet(c.layer, CATransform3DMakeScale(ex, 1.0, 1.0));
                 ex = 1.0;
             }
-            PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, ty, 0)));
+            PACCSqueezeSetModule(v.layer, CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, ty, 0)));
         }
     } else {
         // page swipe / page icon tap: the page grows lengthways as one block (modules and gaps), clamped to the page
@@ -626,10 +632,10 @@ static void PACCSqueezeSet(CALayer *l, CATransform3D t) {
             if (CGRectGetHeight(v.bounds) > 300.0) ty = 0.0;
             CGFloat ex, ey; PACCCapStretch(v, sx, sy, &ex, &ey);
             if (PACCIsConn(v)) {
-                for (UIView *c in d[@"inner"]) PACCSqueezeSet(c.layer, CATransform3DMakeScale(ex, 1.0, 1.0));
+                for (UIView *c in d[@"inner"]) PACCSqueezeSetSwipe(c.layer, CATransform3DMakeScale(ex, 1.0, 1.0));
                 ex = 1.0;
             }
-            PACCSqueezeSet(v.layer, CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, ty, 0)));
+            PACCSqueezeSetSwipe(v.layer, CATransform3DConcat(CATransform3DMakeScale(ex, ey, 1.0), CATransform3DMakeTranslation(0, ty, 0)));
         }
     }
     [CATransaction commit];
@@ -708,13 +714,11 @@ static void PACCSqueezeTapSlide(UIView *cv) {
 }
 static void PACCSqueezeReleaseTo(UIView *cv, CGFloat from, CGFloat to) { [[PACCSqueezeDriver shared] releaseKick:cv from:from to:to]; }
 void PACCSqueezeFeed(UIViewController *overlay, CGFloat y) {
-    (void)overlay; (void)y; return;   // 0.8.160ac: no squeeze while Control Center is pulled
     if (!overlay) return;
     UIView *cv = ModuleCollection(overlay).view;
     if (cv) [[PACCSqueezeDriver shared] feed:y cv:cv follow:NO];
 }
 void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate) {
-    (void)overlay; (void)y; (void)gstate; return;   // 0.8.160ac: no squeeze and no follow-the-finger shift while Control Center is pulled
     if (!overlay) return;
     UIView *cv = ModuleCollection(overlay).view;
     if (!cv) return;
