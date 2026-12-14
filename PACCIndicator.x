@@ -31,7 +31,8 @@
 
 // 0.8.160: a page icon is held / was just released: the page teleports and the grid scales, which must not feed the squeeze driver
 static BOOL gPACCIconScrub = NO;
-#define kPACCPullFollow 0
+#define kPACCPullFollow 1   // 0.8.160t: back on - the tweak locks the native scroll, so without it the grid does not move down with the finger
+static CGFloat sPullBaseOY = 0.0; static BOOL sPullBaseSet = NO, sPullStock = NO;   // 0.8.160u: does the stock iOS sheet already move with the finger?
 static CGFloat gPACCHeldRestC = 0.0;   // 0.8.160s: the page's resting centre (overlay y), taken before the hold changes anything
 
 
@@ -497,7 +498,21 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
     [self kick:cv];
     // stock behaviour: pulling down moves the whole Control Center down with the finger (rubber band). The tweak locks the native scroll, so the
     // grid stayed put: follow the finger here, damped, and spring back when the gesture ends (see tick:)
-    if (kPACCPullFollow && follow && y > 0.0) {   // 0.8.160s: off - stock iOS motion only. only the dismissal pan of an OPEN CC (pull from the status bar); opening is moved by the stock transition
+    if (follow) {   // 0.8.160u: stock iOS already moves the sheet with the finger when it can: then our own shift is skipped (no double motion), it only fills in when nothing moves
+        CALayer *sl = cv.superview.layer;
+        CALayer *pl = (CALayer *)(sl.presentationLayer ?: sl);
+        CGFloat oy = [pl convertPoint:CGPointZero toLayer:nil].y;
+        if (!sPullBaseSet) { sPullBaseOY = oy; sPullBaseSet = YES; sPullStock = NO; }
+        if (fabs(oy - sPullBaseOY) > MAX(4.0, 0.25 * y)) sPullStock = YES;
+        if (sPullStock && _pulling) {
+            [CATransaction begin]; [CATransaction setDisableActions:YES];
+            [cv.layer removeAnimationForKey:@"pacPullBack"];
+            cv.layer.transform = CATransform3DIdentity;
+            [CATransaction commit];
+            _pulling = NO; _pullShift = 0.0;
+        }
+    }
+    if (kPACCPullFollow && follow && !sPullStock && y > 0.0) {   // 0.8.160s: off - stock iOS motion only. only the dismissal pan of an OPEN CC (pull from the status bar); opening is moved by the stock transition
         _pulling = YES;
         CGFloat newShift = 0.5 * y / (1.0 + y / 450.0);
         if (_pulling && fabs(newShift - _pullShift) < 0.4) return;
@@ -510,6 +525,7 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
     }
 }
 - (void)endPull:(UIView *)cv {
+    sPullBaseSet = NO; sPullStock = NO;
     if (!_pulling) return;
     _pulling = NO;
     CALayer *pl = (CALayer *)cv.layer.presentationLayer ?: cv.layer;
@@ -728,6 +744,7 @@ void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate) {
     UIView *cv = ModuleCollection(overlay).view;
     if (!cv) return;
     if (gstate >= 3) { [[PACCSqueezeDriver shared] endPull:cv]; return; }
+    if (gstate == 1) { sPullBaseSet = NO; sPullStock = NO; }
     [[PACCSqueezeDriver shared] feed:y cv:cv follow:YES];
 }
 static void PACCSqueezeKickLong(UIView *cv) { [[PACCSqueezeDriver shared] kickLong:cv]; }
