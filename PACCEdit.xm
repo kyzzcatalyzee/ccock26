@@ -6938,7 +6938,7 @@ static CGFloat PACOwnGlassRadius(UIView *host, CGFloat fallback) {
 
 // 0.8.160 DIAGNOSTIC (2x2 radius): for EVERY 2x2 module (each at most once per 3 s) logs only the layers whose radius is not the 2x2 radius, lines "r2x2bad"
 static const void *kPACDumpTKey = &kPACDumpTKey;
-static void PACDumpRadii2x2(UIView *mod) {
+__attribute__((unused)) static void PACDumpRadii2x2(UIView *mod) {
     CGSize ms = mod.bounds.size;
     if (fabs(ms.width - ms.height) > 3.0 || ms.width < 120.0 || ms.width > 190.0) return;
     CFTimeInterval now = CACurrentMediaTime();
@@ -7027,7 +7027,8 @@ static void PACInstallLGShapeHook(void) {
 }
 
 static void PACSyncClipRadii(UIView *mod) {
-    PACDumpRadii2x2(mod);
+    // 0.8.160k: the r2x2 radius diagnostic is off (it walked every 2x2 module and wrote log lines on the main thread while Control Center opened)
+    // PACDumpRadii2x2(mod);
     PACInstallLGShapeHook();
     {   // the container of a 2x2 module has its own (outer) radius: the sweep puts it back whenever the stock (or a resize) wrote 38 again
         CGFloat rc = 0.0;

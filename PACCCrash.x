@@ -32,7 +32,7 @@ void PACCCrumb(const char *label) {
 
 void PACCCrashLog(NSString *line) {
     if (gLogFD < 0 || !line.length) return;
-    NSString *out = [NSString stringWithFormat:@"[%.0f] %@\n", [NSDate date].timeIntervalSince1970, line];
+    NSString *out = [NSString stringWithFormat:@"[%.3f] %@\n", [NSDate date].timeIntervalSince1970, line];
     PACCCrashWrite(out.UTF8String);
 }
 

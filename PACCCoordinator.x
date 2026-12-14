@@ -467,6 +467,8 @@ BOOL gPACCRevealAll = NO;
     }
     CGFloat top = [self topInsetForOverlay:overlay];
     if (!PACCLandscapeNow() && CGRectGetHeight(UIScreen.mainScreen.bounds) < 800.0) top = MAX(0.0, top - 34.0);
+    BOOL homeBtn = CGRectGetHeight(UIScreen.mainScreen.bounds) < 800.0;
+    if (!PACCLandscapeNow() && !homeBtn) top = MAX(0.0, top - 6.0);   // 0.8.160k: full-screen phones: a bit higher
     host.frame = CGRectMake(0, top, CGRectGetWidth(overlay.view.bounds), 44);
     host.hidden = !gQuickAccessButtonsEnabled || gEditModeActive;
 
@@ -485,8 +487,8 @@ BOOL gPACCRevealAll = NO;
         [power addTarget:self action:@selector(powerTapped:) forControlEvents:UIControlEventTouchUpInside];
         [host addSubview:power];
     }
-    CGFloat btnSize = 36;
-    CGFloat margin = 22;
+    CGFloat btnSize = 31;   // 0.8.160k: 36 -> 31
+    CGFloat margin = homeBtn ? 9 : 15;   // 0.8.160k: wider apart (home-button: almost at the edges)
     plus.frame = CGRectMake(margin, (CGRectGetHeight(host.bounds) - btnSize) / 2, btnSize, btnSize);
     power.frame = CGRectMake(CGRectGetWidth(host.bounds) - margin - btnSize, (CGRectGetHeight(host.bounds) - btnSize) / 2, btnSize, btnSize);
     plus.layer.cornerRadius = btnSize * 0.5; power.layer.cornerRadius = btnSize * 0.5;

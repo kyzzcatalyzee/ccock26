@@ -1345,7 +1345,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                 BOOL mine = [self.scrubHidden containsObject:v];
                 if (mine) { v.hidden = NO; [self.scrubHidden removeObject:v]; }
                 CGRect r = [v convertRect:v.bounds toView:ov];
-                if (CGRectGetMaxY(r) < -8.0 || CGRectGetMinY(r) > H + 8.0) {
+                if (CGRectGetMaxY(r) < 40.0 || CGRectGetMinY(r) > H - 40.0) {   // 0.8.160h: neighbour pages start right at the screen edge and show once the grid is shrunk
                     if (!v.hidden) {
                         v.hidden = YES; [self.scrubHidden addObject:v];
                         static int sHideLog;
@@ -1356,28 +1356,29 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                 if (v.alpha > 0.05 && !v.hidden) { minY = MIN(minY, CGRectGetMinY(r)); maxY = MAX(maxY, CGRectGetMaxY(r)); minX = MIN(minX, CGRectGetMinX(r)); maxX = MAX(maxX, CGRectGetMaxX(r)); }
             }
         }
-        // 0.8.160f: plain scale about the anchor shifted the grid 46 pt to the left (screenshot IMG_4430): put the measured content box of the
-        // held grid back on the screen's centre line (x) and on its resting centre (y)
+        // 0.8.160i: position from the layer's real anchor, no measurement for x: scaling about the anchor ap moves a point p to ap + s (p - ap);
+        // the content is centred on the screen at rest (x = W/2), so tx = (1 - s)(W/2 - ap.x); y: the content's resting centre (measured, clamped)
+        // goes to the screen's centre line (equal gap above and below).
         CGFloat ty = 0.0, tx = 0.0;
         {
-            CGRect box0 = CGRectNull, box1 = CGRectNull;
+            CGFloat W = ov.bounds.size.width;
+            CGPoint ap = [cvv.superview convertPoint:cvv.layer.position toView:ov];
+            CGRect box0 = CGRectNull;
             BOOL ok0 = PACCHeldContentBox(cvv, ov, &box0);   // layer transform is identity here
-            collection.view.layer.transform = CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0);
-            BOOL ok1 = PACCHeldContentBox(cvv, ov, &box1);
-            if (ok0 && ok1) {
-                tx = ov.bounds.size.width * 0.5 - CGRectGetMidX(box1);
-                (void)box0;
-                ty = ov.bounds.size.height * 0.5 - CGRectGetMidY(box1);   // equal gap above and below the held grid
-                self.heldTX = tx; self.heldTY = ty; self.heldHaveT = YES;
-            } else if (self.heldHaveT) { tx = self.heldTX; ty = self.heldTY; }
+            CGFloat c0y = ok0 ? CGRectGetMidY(box0) : (H * 0.5 + 24.0);
+            if (c0y < H * 0.35 || c0y > H * 0.65) c0y = H * 0.5 + 24.0;
+            CGFloat sx = self.jelloScaleX, sy = self.jelloScaleY;
+            tx = (1.0 - sx) * (W * 0.5 - ap.x);
+            ty = H * 0.5 - ap.y - sy * (c0y - ap.y);
+            collection.view.layer.transform = CATransform3DConcat(CATransform3DMakeScale(sx, sy, 1.0), CATransform3DMakeTranslation(tx, ty, 0.0));
             static int sBoxLog;
-            if (sBoxLog++ < 12) PACCSizeLog([NSString stringWithFormat:@"held box ok %d/%d box0 %@ box1 %@ tx %.1f ty %.1f", (int)ok0, (int)ok1, NSStringFromCGRect(box0), NSStringFromCGRect(box1), tx, ty]);
+            if (sBoxLog++ < 12) PACCSizeLog([NSString stringWithFormat:@"held pos ok %d box0 %@ anchor %@ c0y %.1f tx %.1f ty %.1f", (int)ok0, NSStringFromCGRect(box0), NSStringFromCGPoint(ap), c0y, tx, ty]);
         }
         {
             static int sHeldLog;
             if (self.heldEntering) sHeldLog = 0;
             if (sHeldLog++ < 6)
-                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160g scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
+                PACCSizeLog([NSString stringWithFormat:@"held apply v0.8.160i scale %.2f/%.2f tx %.1f ty %.1f content x %.0f..%.0f y %.0f..%.0f hiddenByScrub %lu cvFrame %@ anchor %@",
                              self.jelloScaleX, self.jelloScaleY, tx, ty, minX, maxX, minY, maxY, (unsigned long)self.scrubHidden.count,
                              NSStringFromCGRect(cvv.frame), NSStringFromCGPoint([cvv.superview convertPoint:cvv.center toView:ov])]);
         }
@@ -1543,7 +1544,11 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             CALayer *cl = collection.view.layer;
             CATransform3D model = cl.transform;
             CABasicAnimation *pt = [CABasicAnimation animationWithKeyPath:@"transform"];
-            pt.fromValue = [NSValue valueWithCATransform3D:CATransform3DScale(model, 0.86, 0.86, 1.0)];
+            UIView *ovp = self.overlay.view;
+            CGPoint apn = [collection.view.superview convertPoint:cl.position toView:ovp];
+            CGPoint qn = CGPointMake(ovp.bounds.size.width * 0.5 - apn.x, ovp.bounds.size.height * 0.5 - apn.y);
+            CATransform3D popAbout = CATransform3DConcat(CATransform3DConcat(CATransform3DMakeTranslation(-qn.x, -qn.y, 0.0), CATransform3DMakeScale(0.86, 0.86, 1.0)), CATransform3DMakeTranslation(qn.x, qn.y, 0.0));
+            pt.fromValue = [NSValue valueWithCATransform3D:CATransform3DConcat(model, popAbout)];
             pt.toValue = [NSValue valueWithCATransform3D:model];
             pt.duration = 0.30; pt.fillMode = kCAFillModeBackwards;
             pt.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.18 :0.88 :0.20 :1.0];
@@ -1633,7 +1638,16 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     [collection.view.layer removeAnimationForKey:@"PAnimJelly"];
     PACCClearModuleBounce(collection.view);
     [collection.view.layer removeAnimationForKey:@"PAnimScrubSlide"];
-    PACCAddJellyFrom(collection.view.layer, heldX, heldY, 0.2);
+    (void)heldX; (void)heldY;
+    {
+        // 0.8.160h: grow back from the real held transform (scale + the centring shift), so it no longer jumps up first
+        CABasicAnimation *sp = [CABasicAnimation animationWithKeyPath:@"transform"];
+        sp.fromValue = [NSValue valueWithCATransform3D:fromTrans];
+        sp.toValue = [NSValue valueWithCATransform3D:CATransform3DIdentity];
+        sp.duration = 0.32;
+        sp.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.18 :0.88 :0.20 :1.0];   // no overshoot: an overshoot about the far anchor drifted the grid down
+        [collection.view.layer addAnimation:sp forKey:@"PAnimJelly"];
+    }
     CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
     fade.fromValue = @(fromAlpha);
     fade.toValue = @1.0;

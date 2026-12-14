@@ -532,7 +532,7 @@ static void PACCStartSBDiag(void) {
 
 // Diagnostics only: structure and on-screen frames of the REAL status bar items (outside Control Center) and of the CC bar items,
 // sampled while Control Center opens, to see which real item (Wi-Fi, signal...) the CC items run into.
-static void PACCDumpBarItems(NSString *tag) {
+__attribute__((unused)) static void PACCDumpBarItems(NSString *tag) {
     for (UIWindow *w in UIApplication.sharedApplication.windows) {
         BOOL ccw = [NSStringFromClass(w.class) containsString:@"ControlCenter"];
         NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:w];
@@ -630,11 +630,7 @@ static void PACCStartOpenAvoid(void) {
 }
 
 static void PACCDumpBarItemsOpening(void) {
-    PACCStartOpenAvoid();
-    PACCDumpBarItems(@"open+0");
-    for (NSNumber *d in @[@0.08, @0.2, @0.4, @0.8]) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)([d doubleValue] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ PACCDumpBarItems([NSString stringWithFormat:@"open+%.2f", d.doubleValue]); });
-    }
+    PACCStartOpenAvoid();   // 0.8.160k: the status-bar dumps (5 view walks + log lines at open) are gone, they ran on the main thread while CC opened
 }
 
 static void PACCRelayoutStatusBars(void) {

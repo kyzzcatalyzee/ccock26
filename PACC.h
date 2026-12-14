@@ -285,7 +285,11 @@ static inline BOOL PACCPortMeasure(UIView *cv, CGFloat *outSc, CGFloat *outMc, C
             CGFloat targetTop = (topWin > 48.0) ? MAX(48.0, topWin - 20.0) : topWin;
             CGFloat rowsH = 8.0 * PACCGridCell() + 7.0 * PACCGridGap();
             CGFloat sc = MIN(0.97, (H - 12.0 - targetTop) / rowsH);
-            if (MIN(cv.window.bounds.size.width, H) < 422.0) { sc = 0.91; targetTop = 88.0; }
+            if (MIN(cv.window.bounds.size.width, H) < 422.0) {
+                CGFloat wr = MIN(cv.window.bounds.size.width, H) / 414.0;   // 0.8.160j: 375pt phones fit like the 8 Plus
+                if (wr >= 0.99) { sc = 0.91; targetTop = 88.0; }
+                else { sc = 0.91 * 0.972; targetTop = 88.0 * wr; }
+            }
             cSc = MAX(0.6, MIN(1.0, sc));
             {
                 static CGFloat lastLogTop = -999.0, lastLogSc = -1.0;
