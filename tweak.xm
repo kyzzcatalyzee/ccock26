@@ -804,6 +804,13 @@ static NSUInteger gPACCTfLogCount = 0;
 // translation proportional to (1 - presentationProgress), so the stock animation itself lands lower.
 static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGFloat h) {
     CGAffineTransform t = PACCOrigSlideTransform(self, _cmd, state, h);
+    {   // 0.8.160w: diagnostic only - what the stock provider returns while the CC moves (to see whether it moves with the finger when pulled from the status bar)
+        static NSUInteger sStockLog = 0;
+        double pp = 1.0;
+        SEL pps = NSSelectorFromString(@"presentationProgress");
+        if (state && [state respondsToSelector:pps]) pp = ((double (*)(id, SEL))objc_msgSend)(state, pps);
+        if (pp < 0.999 && sStockLog < 80) { sStockLog++; PACCSizeLog([NSString stringWithFormat:@"stock slide p %.3f ty %.1f h %.1f", pp, t.ty, h]); }
+    }
     volatile BOOL extraDropOn = NO;   // 0.8.160q: stock iOS motion only, no extra drop (open or close); set YES to bring it back
     if (!extraDropOn || !gEnabled) return t;   // 0.8.160m: opening gets the same extra drop as closing, so it starts exactly where the close landed (no hold at the stock position)
     BOOL land = PACCLandscapeNow();
@@ -1237,6 +1244,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
 }
 - (void)updatePresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
     %orig;
+    { static NSUInteger sUpLog = 0; if (sUpLog < 60) { sUpLog++; PACCSizeLog([NSString stringWithFormat:@"updatePresentation tr %.1f,%.1f vel %.1f,%.1f", tr.x, tr.y, vel.x, vel.y]); } }
     if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
 }
 - (void)_handleDismissalPanGestureRecognizer:(UIPanGestureRecognizer *)g {
