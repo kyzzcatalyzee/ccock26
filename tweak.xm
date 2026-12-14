@@ -773,7 +773,7 @@ static void PACCDumpOverlayMethods(void) {
     Class *all = objc_copyClassList(&n);
     for (unsigned int i = 0; i < n; i++) {
         const char *cn = class_getName(all[i]);
-        if (strncmp(cn, "CCUIContentModule", 17) != 0 && strncmp(cn, "CCUIModuleCollection", 20) != 0 && strncmp(cn, "CCUIExpand", 10) != 0 && strncmp(cn, "CCUIMenuModule", 14) != 0) continue;
+        if (strncmp(cn, "CCUIContentModule", 17) != 0 && strncmp(cn, "CCUIModuleCollection", 20) != 0 && strncmp(cn, "CCUIExpand", 10) != 0 && strncmp(cn, "CCUIMenuModule", 14) != 0 && strncmp(cn, "CCUIOverlay", 11) != 0 && strncmp(cn, "CCUIModularControlCenterOverlay", 31) != 0) continue;
         NSMutableString *line = [NSMutableString stringWithFormat:@"methods %s (super %s):", cn, class_getSuperclass(all[i]) ? class_getName(class_getSuperclass(all[i])) : "-"];
         unsigned int mc = 0;
         Method *ms = class_copyMethodList(all[i], &mc);
@@ -809,7 +809,17 @@ static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGF
         double pp = 1.0;
         SEL pps = NSSelectorFromString(@"presentationProgress");
         if (state && [state respondsToSelector:pps]) pp = ((double (*)(id, SEL))objc_msgSend)(state, pps);
-        if (pp < 0.999 && sStockLog < 80) { sStockLog++; PACCSizeLog([NSString stringWithFormat:@"stock slide p %.3f ty %.1f h %.1f", pp, t.ty, h]); }
+        if (sStockLog < 120) {
+            sStockLog++;
+            if (sStockLog == 1 && state) {   // once: which selectors the state object has (the progress selector may be named differently on this iOS)
+                NSMutableString *ms = [NSMutableString stringWithFormat:@"stock slide state %@:", NSStringFromClass([state class])];
+                unsigned int mc = 0; Method *mm = class_copyMethodList([state class], &mc);
+                for (unsigned int j = 0; j < mc; j++) [ms appendFormat:@" %s", sel_getName(method_getName(mm[j]))];
+                free(mm);
+                PACCSizeLog(ms);
+            }
+            PACCSizeLog([NSString stringWithFormat:@"stock slide p %.3f ty %.1f h %.1f tx %.1f a %.3f d %.3f", pp, t.ty, h, t.tx, t.a, t.d]);
+        }
     }
     volatile BOOL extraDropOn = NO;   // 0.8.160q: stock iOS motion only, no extra drop (open or close); set YES to bring it back
     if (!extraDropOn || !gEnabled) return t;   // 0.8.160m: opening gets the same extra drop as closing, so it starts exactly where the close landed (no hold at the stock position)
