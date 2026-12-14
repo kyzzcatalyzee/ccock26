@@ -574,7 +574,9 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
 }
 - (void)applyTo:(UIView *)cv {
     BOOL off = (_p < 0.0005);
-    if (!off && fabs(_p - _applied) < 0.004 && _dir == _appliedDir) return;
+    if (!off && fabs(_p - _applied) < (_usingExt ? 0.02 : 0.004) && _dir == _appliedDir) return;
+    // 0.8.160ah: CC pull squeeze redraws every module's blur, so it is applied at most ~30 times a second
+    if (!off && _usingExt) { static CFTimeInterval sLastExtApply; CFTimeInterval nw = CACurrentMediaTime(); if (nw - sLastExtApply < 0.033) return; sLastExtApply = nw; }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (off) {
