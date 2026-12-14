@@ -804,7 +804,7 @@ static NSUInteger gPACCTfLogCount = 0;
 // translation proportional to (1 - presentationProgress), so the stock animation itself lands lower.
 static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGFloat h) {
     CGAffineTransform t = PACCOrigSlideTransform(self, _cmd, state, h);
-    if (!gEnabled || !gPACCClosingNow) return t;
+    if (!gEnabled) return t;   // 0.8.160m: opening gets the same extra drop as closing, so it starts exactly where the close landed (no hold at the stock position)
     BOOL land = PACCLandscapeNow();
     double p = 1.0;
     SEL ps = NSSelectorFromString(@"presentationProgress");
