@@ -1862,7 +1862,7 @@ static void PACCCenterExpanded(UIViewController *vc, int attempt) {
         if ([me respondsToSelector:es]) exp = ((BOOL (*)(id, SEL))objc_msgSend)(me, es);
         UIView *cv = content.view;
         UIView *wrap = cv.superview;
-        CGFloat kWr = MIN(1.0, me.view.bounds.size.width / 414.0 * 1.028);   // 0.8.160r: 375pt phones get the 8 Plus proportion (fit scale there is 0.885)
+        CGFloat kWr = PACCConnScale();   // 0.8.160s: grid-width based, same as the page card
         if (me.view.bounds.size.width > me.view.bounds.size.height) kWr = 1.0;
         const CGFloat kWant = 600.0 * kWr;
         const CGFloat kWantW = 342.0 * kWr;

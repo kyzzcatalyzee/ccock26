@@ -367,13 +367,21 @@ static inline CGRect PACCLandUnmap(UIView *cv, CGRect screenRect, NSInteger page
     CGFloat y = cy + (screenRect.origin.y - o.y - cy - t.m42) / sc;
     return CGRectMake(x, y, screenRect.size.width / sc, screenRect.size.height / sc);
 }
+// 0.8.160s: the 4x7 cards (Connectivity / Music, page and opened) were a fixed 342 x 600 on every phone; on a 375pt phone the grid is narrower (4 columns ~322pt raw),
+// so they were wider than the grid. Scale them to the grid's own width (1.0 on the 8 Plus, where 4 columns are 344pt).
+static inline CGFloat PACCConnScale(void) {
+    if (PACCLandscapeNow()) return 1.0;
+    CGFloat g = 4.0 * PACCGridCell() + 3.0 * PACCGridGap() - 2.0;
+    return MAX(0.75, MIN(1.0, g / kPACConnW));
+}
 static inline CGRect PACCBigOutsetS(int kind, CGRect f, CGFloat ss) {
-    CGFloat dx = (f.size.width - kPACConnW * ss) * 0.5;
+    CGFloat kcs = PACCConnScale();
+    CGFloat dx = (f.size.width - kPACConnW * kcs * ss) * 0.5;
     CGFloat gap = PACCGridGap() * ss;
     CGFloat step = (PACCGridCell() + PACCGridGap()) * ss;
     if (kind == 1 || kind == 2) {
         CGRect cr = f;
-        CGFloat th = kPACConnLen * ss;
+        CGFloat th = kPACConnLen * kcs * ss;
         cr.origin.y += (f.size.height - th) * 0.5;
         cr.size.height = th;
         return CGRectInset(cr, dx, 0);

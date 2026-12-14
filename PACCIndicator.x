@@ -31,6 +31,8 @@
 
 // 0.8.160: a page icon is held / was just released: the page teleports and the grid scales, which must not feed the squeeze driver
 static BOOL gPACCIconScrub = NO;
+#define kPACCPullFollow 0
+static CGFloat gPACCHeldRestC = 0.0;   // 0.8.160s: the page's resting centre (overlay y), taken before the hold changes anything
 
 
 // 0.8.160c: bounding box (in the overlay's coordinates, with the layer transforms as they are right now) of the visible content of the page grid
@@ -495,7 +497,7 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
     [self kick:cv];
     // stock behaviour: pulling down moves the whole Control Center down with the finger (rubber band). The tweak locks the native scroll, so the
     // grid stayed put: follow the finger here, damped, and spring back when the gesture ends (see tick:)
-    if (follow && y > 0.0) {   // only the dismissal pan of an OPEN CC (pull from the status bar); opening is moved by the stock transition
+    if (kPACCPullFollow && follow && y > 0.0) {   // 0.8.160s: off - stock iOS motion only. only the dismissal pan of an OPEN CC (pull from the status bar); opening is moved by the stock transition
         _pulling = YES;
         CGFloat newShift = 0.5 * y / (1.0 + y / 450.0);
         if (_pulling && fabs(newShift - _pullShift) < 0.4) return;
@@ -1367,6 +1369,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             BOOL ok0 = PACCHeldContentBox(cvv, ov, &box0);   // layer transform is identity here
             CGFloat c0y = ok0 ? CGRectGetMidY(box0) : (H * 0.5 + 24.0);
             if (c0y < H * 0.35 || c0y > H * 0.65) c0y = H * 0.5 + 24.0;
+            if (gPACCHeldRestC > 0.0) c0y = gPACCHeldRestC;   // 0.8.160s: same vertical place on every page (the page's resting grid centre), not the height of its content
             CGFloat sx = self.jelloScaleX, sy = self.jelloScaleY;
             tx = (1.0 - sx) * (W * 0.5 - ap.x);
             {   // 0.8.160p: log (414pt, pstate 1->2 while holding) shows the grid inside the 552pt layout sitting ~60pt left of the centre: centre it from the measured content box
@@ -1427,6 +1430,13 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     self.transitionActive = YES;
     self.scrubbingActive = YES;
+    {
+        CGFloat hh = CGRectGetHeight(self.overlay.view.bounds);
+        CGFloat t0 = PACCGridTopY(self.overlay);
+        CGFloat rowsH0 = (8.0 * PACCGridCell() + 7.0 * PACCGridGap()) * (PACCLandscapeNow() ? 1.0 : gPACCPortScale);
+        CGFloat c = t0 + rowsH0 * 0.5;
+        gPACCHeldRestC = (t0 > 20.0 && t0 < hh * 0.4 && c > hh * 0.35 && c < hh * 0.65) ? c : 0.0;
+    }
     gPACCIconScrub = YES;
     self.heldEntering = YES;
     self.heldHaveT = NO;
