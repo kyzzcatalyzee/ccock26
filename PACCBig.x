@@ -1823,9 +1823,34 @@ static UIView *PACBigMakeRoutePicker(void) {
     return v;
 }
 
+// 0.8.160at: colour of the artwork (soft tint behind the Music card, like the reference): saturation-weighted average of a tiny copy of the image
+static UIColor *PACBigArtColor(UIImage *img) {
+    if (!img.CGImage) return nil;
+    const int N = 8;
+    uint8_t buf[N * N * 4];
+    memset(buf, 0, sizeof(buf));
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef cx = CGBitmapContextCreate(buf, N, N, 8, N * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(cs);
+    if (!cx) return nil;
+    CGContextSetInterpolationQuality(cx, kCGInterpolationMedium);
+    CGContextDrawImage(cx, CGRectMake(0, 0, N, N), img.CGImage);
+    CGContextRelease(cx);
+    double r = 0, g = 0, b = 0, wsum = 0;
+    for (int i = 0; i < N * N; i++) {
+        double pr = buf[i * 4] / 255.0, pg = buf[i * 4 + 1] / 255.0, pb = buf[i * 4 + 2] / 255.0;
+        double mx = MAX(pr, MAX(pg, pb)), mn = MIN(pr, MIN(pg, pb));
+        double w = 0.15 + (mx - mn);   // colourful pixels count more than grey ones
+        r += pr * w; g += pg * w; b += pb * w; wsum += w;
+    }
+    if (wsum <= 0.0) return nil;
+    return [UIColor colorWithRed:r / wsum green:g / wsum blue:b / wsum alpha:1.0];
+}
+
 @implementation PACBigMusic {
     UIView *_route;
     UIView *_blur;
+    UIView *_artTint;
     UIImageView *_art;
     UILabel *_title, *_artist, *_elapsed, *_remaining;
     UIButton *_prev, *_play, *_next;
@@ -1842,6 +1867,8 @@ static UIView *PACBigMakeRoutePicker(void) {
     BOOL _playing;
     NSString *_trackKey;
     CFTimeInterval _holdUntil;
+    NSUInteger _artHash, _prevArtHash;   // 0.8.160au: stale-artwork guard
+    CFTimeInterval _trackChangedAt;
 }
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
@@ -1851,6 +1878,10 @@ static UIView *PACBigMakeRoutePicker(void) {
         _blur = PACBigMediaMaterial();
         _blur.userInteractionEnabled = NO;
         [self addSubview:_blur];
+        _artTint = [UIView new];   // 0.8.160at
+        _artTint.userInteractionEnabled = NO;
+        _artTint.backgroundColor = UIColor.clearColor;
+        [self addSubview:_artTint];
 
         _art = [UIImageView new];
         _art.contentMode = UIViewContentModeScaleAspectFill;
@@ -1975,6 +2006,7 @@ static UIView *PACBigMakeRoutePicker(void) {
     _blur.layer.cornerCurve = kCACornerCurveContinuous;
     _blur.clipsToBounds = YES;
     PACBigApplyMaterial(self, _blur, self.layer.cornerRadius);
+    if (_artTint.superview == self) { [self insertSubview:_artTint aboveSubview:_blur]; _artTint.frame = self.bounds; }
     if ((wide42 || (w < 260.0 && h >= 120.0)) && !self.standalone) {   // 0.8.160: 2x2 tile too: every clipping ancestor gets the card radius
         CGSize cs = self.bounds.size;
         int up = 0;
@@ -2263,7 +2295,7 @@ static UIView *PACBigMakeRoutePicker(void) {
 - (void)tick {
     [self updateTimes];
     if (!_vol.dragging && !_vol.hidden) _vol.value = PACBigGetVolume();
-    static int n; if ((++n % 2) == 0) [self refresh];
+    [self refresh];   // 0.8.160au: every 0.5 s (was every 1 s) so a song change shows up quickly
 }
 - (void)refresh {
     void *h = PACBigMR();
@@ -2296,18 +2328,38 @@ static UIView *PACBigMakeRoutePicker(void) {
                                [alb isKindOfClass:NSString.class] ? alb : @"", s->_duration] : @"";
         BOOL trackChanged = ![key isEqualToString:s->_trackKey ?: @""];
         s->_trackKey = key;
-        if ([art isKindOfClass:NSData.class] && art.length) {
-            UIImage *img = [UIImage imageWithData:art];
-            if (img) { s->_art.image = img; s->_art.contentMode = UIViewContentModeScaleAspectFill; }
-            else if (trackChanged) s->_art.image = nil;
-        } else if (!has || trackChanged) {
+        CFTimeInterval nowA = CACurrentMediaTime();
+        if (trackChanged) {
+            // 0.8.160au: the old artwork must never stay on a new song: drop it (and its tint) at once, remember what the old one was
+            s->_prevArtHash = s->_artHash; s->_artHash = 0; s->_trackChangedAt = nowA;
             s->_art.image = nil;
-            if (trackChanged && has) {
-                // artwork usually arrives a moment after the title: look again shortly
-                for (NSNumber *dly in @[@0.4, @1.0, @2.2]) {
-                    __weak typeof(s) w2 = s;
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)([dly doubleValue] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [w2 refresh]; });
+            s->_artTint.backgroundColor = UIColor.clearColor;
+        }
+        if ([art isKindOfClass:NSData.class] && art.length) {
+            NSUInteger hsh = art.hash ^ art.length;
+            // MediaRemote sometimes still delivers the PREVIOUS song's artwork for a moment after the title changed: ignore it for ~1.5 s and look again
+            BOOL stale = (s->_prevArtHash != 0 && hsh == s->_prevArtHash && (nowA - s->_trackChangedAt) < 1.5);
+            if (stale) {
+                __weak typeof(s) w3 = s;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [w3 refresh]; });
+            } else if (hsh != s->_artHash || !s->_art.image) {
+                UIImage *img = [UIImage imageWithData:art];
+                if (img) {
+                    s->_artHash = hsh;
+                    s->_art.image = img; s->_art.contentMode = UIViewContentModeScaleAspectFill;
+                    UIColor *tc = PACBigArtColor(img);
+                    UIColor *to = tc ? [tc colorWithAlphaComponent:0.45] : UIColor.clearColor;
+                    [UIView animateWithDuration:0.35 animations:^{ s->_artTint.backgroundColor = to; }];
                 }
+            }
+        } else if (!has) {
+            s->_art.image = nil; s->_artHash = 0;
+            s->_artTint.backgroundColor = UIColor.clearColor;
+        } else if (trackChanged) {
+            // artwork usually arrives a moment after the title: look again shortly
+            for (NSNumber *dly in @[@0.4, @1.0, @2.2]) {
+                __weak typeof(s) w2 = s;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)([dly doubleValue] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [w2 refresh]; });
             }
         }
         [s updateTimes];

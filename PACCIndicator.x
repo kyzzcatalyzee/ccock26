@@ -573,7 +573,18 @@ __attribute__((unused)) static void PACCSqueezeLeaves(UIView *root, CGSize cs, N
 // 0.8.160ae: no animation at all. The squeeze is a plain value set on the module's CONTENT (sublayerTransform, about the module's own centre), so it never
 // touches the module's own transform that stock iOS moves/animates (the downward move of a pulled CC stays untouched). Inner boxes use their own transform.
 static void PACCSqueezeSet(CALayer *l, CATransform3D t) { l.transform = t; }
-static void PACCSqueezeSetModule(CALayer *l, CATransform3D t) { l.sublayerTransform = t; }
+// 0.8.160av: sublayerTransform only squeezed the module's CONTENT, so the card itself (material / mask) stayed and the content was cut off. The squeeze is now an ADDITIVE
+// transform animation on the module's own layer: it is laid ON TOP of whatever transform stock iOS gives the module (its downward move of a pulled CC keeps working).
+static void PACCSqueezeSetModule(CALayer *l, CATransform3D t) {
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform"];
+    NSValue *val = [NSValue valueWithCATransform3D:t];
+    a.fromValue = val; a.toValue = val;
+    a.additive = YES;
+    a.duration = 0.5;
+    a.fillMode = kCAFillModeForwards;
+    a.removedOnCompletion = NO;
+    [l addAnimation:a forKey:@"pacSq"];
+}
 // 0.8.160ag: the PAGE SWIPE / page icon tap squeeze is back to the old way (absolute transform animation on the module), only the CC pull squeeze is plain
 static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
     CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform"];

@@ -1441,6 +1441,11 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
             [player resetForPresentation];
             if (notched && gCurrentPage == PACCMediaPageIndex()) [player fadeIn];
         }
+    } else if (state == 2) {
+        // 0.8.160aw: while Control Center is being pulled (open or close drag) the +/power buttons and the page indicator are already there
+        [PACC.shared updateQuickAccessButtonsForOverlay:overlay];
+        [PACC.shared installPageIndicatorOnOverlay:overlay];
+        [PACC.shared animateElementsInForOverlay:overlay];
     } else if (state == 3) {
         PACCSizeLog([NSString stringWithFormat:@"state3 closing %d last %ld", (int)closing, (long)(lastState ? lastState.integerValue : -1)]);
         if (closing) { gPACCDismissDir = 0.0; PACCPollDismiss(overlay, ++gPACCDismissToken, 0.0); }
