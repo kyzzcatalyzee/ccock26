@@ -437,8 +437,16 @@ BOOL gPACCRevealAll = NO;
 }
 
 - (void)animateElementsOutForOverlay:(UIViewController *)overlay {
-    // 0.8.160ar: the buttons and the page indicator are no longer faded out while Control Center is pulled / closed
-    (void)overlay;
+    // 0.8.160as: called only when Control Center really closes: hide at once (no 0.2 s fade, so they do not hang on while the sheet leaves)
+    UIView *indicator = [overlay.view viewWithTag:kPageIndicatorTag];
+    UIView *qhost = [overlay.view viewWithTag:kQuickAccessTag];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [qhost.layer removeAllAnimations];
+    [indicator.layer removeAllAnimations];
+    if (qhost) qhost.alpha = 0.0;
+    if (indicator) indicator.alpha = 0.0;
+    [CATransaction commit];
 }
 
 - (void)updateQuickAccessButtonsForOverlay:(UIViewController *)overlay {

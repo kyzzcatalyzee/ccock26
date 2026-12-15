@@ -1444,7 +1444,9 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     } else if (state == 3) {
         PACCSizeLog([NSString stringWithFormat:@"state3 closing %d last %ld", (int)closing, (long)(lastState ? lastState.integerValue : -1)]);
         if (closing) { gPACCDismissDir = 0.0; PACCPollDismiss(overlay, ++gPACCDismissToken, 0.0); }
-        [PACC.shared animateElementsOutForOverlay:overlay];
+        // 0.8.160as: the +/power buttons and the page indicator vanish right when Control Center CLOSES (not while it is pulled open)
+        if (gPACCClosingNow) [PACC.shared animateElementsOutForOverlay:overlay];
+        else [PACC.shared animateElementsInForOverlay:overlay];
 
         if (player && stateChanged && gCurrentPage == PACCMediaPageIndex() && notched) {
             [player fadeOut];
