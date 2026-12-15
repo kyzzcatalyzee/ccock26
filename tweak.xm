@@ -25,6 +25,7 @@ static const CGFloat kPACC2x2ContainerRadius = 28.0;
 extern "C" BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius);
 extern "C" void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate);
 extern "C" void PACCSqueezeFeed(UIViewController *overlay, CGFloat y);
+extern "C" void PACCSqueezeFingerDown(BOOL down);
 BOOL PACCLayerIn2x2Module(CALayer *layer, CGFloat *outRadius) {
     CGSize sz = layer.bounds.size;
     CGFloat m = MIN(sz.width, sz.height);
@@ -1304,11 +1305,13 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
 // 0.8.160: the finger-driven pull / dismissal of Control Center feeds the squeeze (like the reference: it follows the gesture updates)
 - (void)beginPresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
     %orig;
+    PACCSqueezeFingerDown(YES);
     if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
 }
 - (void)updatePresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
     %orig;
     { static NSUInteger sUpLog = 0; if (sUpLog < 150) { sUpLog++; PACCSizeLog([NSString stringWithFormat:@"updatePresentation tr %.1f,%.1f vel %.1f,%.1f", tr.x, tr.y, vel.x, vel.y]); } }
+    PACCSqueezeFingerDown(YES);
     if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
 }
 - (void)_handleDismissalPanGestureRecognizer:(UIPanGestureRecognizer *)g {
@@ -1336,6 +1339,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
 }
 - (void)endPresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
     %orig;
+    PACCSqueezeFingerDown(NO);
     if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
 }
 

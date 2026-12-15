@@ -35,7 +35,7 @@ static BOOL gPACCIconScrub = NO;
 NSInteger PACCPresentationStateExt(void);
 BOOL PACCClosingNowExt(void);   // 0.8.160am: declared here too (does not depend on PACC.h being copied)
 // 0.8.160an: 'closing' in the log also covers state 2 (finger on the sheet, e.g. a page swipe); only state 3 is the real close animation
-static BOOL PACCSqueezeClosing(void) { return PACCClosingNowExt() && PACCPresentationStateExt() == 3; }
+__attribute__((unused)) static BOOL PACCSqueezeClosing(void) { return PACCClosingNowExt() && PACCPresentationStateExt() == 3; }
 static BOOL sPACCFingerDown = NO;   // 0.8.160aj: finger is on the CC pull -> the squeeze is held while the finger rests
 static CGFloat sPullBaseOY = 0.0; static BOOL sPullBaseSet = NO, sPullStock = NO;   // 0.8.160u: does the stock iOS sheet already move with the finger?
 static CGFloat gPACCHeldRestC = 0.0;   // 0.8.160s: the page's resting centre (overlay y), taken before the hold changes anything
@@ -689,7 +689,6 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
         else _idle++;
         if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
     }
-    if (PACCSqueezeClosing()) { _target = 0.0; _moving = NO; _force = 0.0; _releasing = NO; }
     CGFloat goal = _target;
     if (_releasing) {
         // after a release the squeeze is held while the page slides and only lets go when the slide is about to arrive
@@ -725,7 +724,6 @@ static void PACCSqueezeTapSlide(UIView *cv) {
 static void PACCSqueezeReleaseTo(UIView *cv, CGFloat from, CGFloat to) { [[PACCSqueezeDriver shared] releaseKick:cv from:from to:to]; }
 void PACCSqueezeFeed(UIViewController *overlay, CGFloat y) {
     if (!overlay) return;
-    if (PACCSqueezeClosing()) return;   // 0.8.160al: no squeeze while Control Center closes
     UIView *cv = ModuleCollection(overlay).view;
     if (cv) [[PACCSqueezeDriver shared] feed:y cv:cv follow:NO];
 }
@@ -735,10 +733,11 @@ void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate) {
     if (!cv) return;
     sPACCFingerDown = (gstate == 1 || gstate == 2);
     if (gstate >= 3) { [[PACCSqueezeDriver shared] endPull:cv]; return; }
-    if (PACCSqueezeClosing()) return;
     if (gstate == 1) { sPullBaseSet = NO; sPullStock = NO; }
     [[PACCSqueezeDriver shared] feed:y cv:cv follow:YES];
 }
+// 0.8.160ap: the pull that OPENS Control Center only goes through begin/update/endPresentation (no dismissal pan states), so tweak.xm tells us when the finger is down
+void PACCSqueezeFingerDown(BOOL down) { sPACCFingerDown = down; }
 static void PACCSqueezeKickLong(UIView *cv) { [[PACCSqueezeDriver shared] kickLong:cv]; }
 __attribute__((unused)) static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
 
@@ -809,7 +808,7 @@ __attribute__((unused)) static void PACCAddModuleOneWay(UIView *cv, CGFloat amou
 }
 
 // open / close of the Control Center: start the gesture-driven squeeze (it only squeezes if the grid actually moves)
-void PACCCloseSquash(UIViewController *overlay) { (void)overlay; }   // 0.8.160al: no squeeze on close
+void PACCCloseSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKickLong(ModuleCollection(overlay).view); }
 void PACCOpenSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKickLong(ModuleCollection(overlay).view); }
 
 __attribute__((unused)) static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {
