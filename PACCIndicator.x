@@ -32,6 +32,7 @@
 // 0.8.160: a page icon is held / was just released: the page teleports and the grid scales, which must not feed the squeeze driver
 static BOOL gPACCIconScrub = NO;
 #define kPACCPullFollow 0   // 0.8.160v: off for good - no motion of our own when pulling from the status bar, only stock iOS + the squeeze
+static BOOL sPACCFingerDown = NO;   // 0.8.160aj: finger is on the CC pull -> the squeeze is held while the finger rests
 static CGFloat sPullBaseOY = 0.0; static BOOL sPullBaseSet = NO, sPullStock = NO;   // 0.8.160u: does the stock iOS sheet already move with the finger?
 static CGFloat gPACCHeldRestC = 0.0;   // 0.8.160s: the page's resting centre (overlay y), taken before the hold changes anything
 
@@ -575,6 +576,7 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
 - (void)applyTo:(UIView *)cv {
     BOOL off = (_p < 0.0005);
     if (!off && fabs(_p - _applied) < 0.004 && _dir == _appliedDir) return;
+    CFTimeInterval tA0 = CACurrentMediaTime();
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (off) {
@@ -639,6 +641,8 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
         }
     }
     [CATransaction commit];
+    { static int sApLog = 0; CFTimeInterval dtA = (CACurrentMediaTime() - tA0) * 1000.0;
+      if (sApLog < 60 && (dtA > 3.0 || sApLog < 6)) { sApLog++; PACCSizeLog([NSString stringWithFormat:@"squeeze apply %.1f ms p %.2f modules %lu ext %d", dtA, _p, (unsigned long)_tiles.count, (int)_usingExt]); } }
 }
 - (void)tick:(CADisplayLink *)link {
     UIView *cv = _cv;
@@ -677,9 +681,11 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
         _target = MIN(1.0, fabs(sig - _anchor) / kStretchRange);
         if (fabs(sig - _anchor) > 2.0) _dir = ((sig >= _anchor) == !ext) ? 1.0 : -1.0;   // CC pull from the status bar: pull down grows DOWN (top edge stays below the status bar); page swipes grow against the drag   // screen y grows downward
     } else {
-        _idle++;
+        if (ext && sPACCFingerDown && _target > 0.0) _idle = 0;   // finger rests while the CC is pulled: keep the squeeze until release or pulled back up
+        else _idle++;
         if (_idle >= kIdleFramesToReturn) { _moving = NO; _target = 0.0; }
     }
+    if (PACCClosingNowExt()) { _target = 0.0; _moving = NO; _force = 0.0; _releasing = NO; }
     CGFloat goal = _target;
     if (_releasing) {
         // after a release the squeeze is held while the page slides and only lets go when the slide is about to arrive
@@ -715,6 +721,7 @@ static void PACCSqueezeTapSlide(UIView *cv) {
 static void PACCSqueezeReleaseTo(UIView *cv, CGFloat from, CGFloat to) { [[PACCSqueezeDriver shared] releaseKick:cv from:from to:to]; }
 void PACCSqueezeFeed(UIViewController *overlay, CGFloat y) {
     if (!overlay) return;
+    if (PACCClosingNowExt()) return;   // 0.8.160al: no squeeze while Control Center closes
     UIView *cv = ModuleCollection(overlay).view;
     if (cv) [[PACCSqueezeDriver shared] feed:y cv:cv follow:NO];
 }
@@ -722,7 +729,9 @@ void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate) {
     if (!overlay) return;
     UIView *cv = ModuleCollection(overlay).view;
     if (!cv) return;
+    sPACCFingerDown = (gstate == 1 || gstate == 2);
     if (gstate >= 3) { [[PACCSqueezeDriver shared] endPull:cv]; return; }
+    if (PACCClosingNowExt()) return;
     if (gstate == 1) { sPullBaseSet = NO; sPullStock = NO; }
     [[PACCSqueezeDriver shared] feed:y cv:cv follow:YES];
 }
@@ -796,7 +805,7 @@ __attribute__((unused)) static void PACCAddModuleOneWay(UIView *cv, CGFloat amou
 }
 
 // open / close of the Control Center: start the gesture-driven squeeze (it only squeezes if the grid actually moves)
-void PACCCloseSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKickLong(ModuleCollection(overlay).view); }
+void PACCCloseSquash(UIViewController *overlay) { (void)overlay; }   // 0.8.160al: no squeeze on close
 void PACCOpenSquash(UIViewController *overlay) { if (overlay) PACCSqueezeKickLong(ModuleCollection(overlay).view); }
 
 __attribute__((unused)) static void PACCAddBounceSlide(CALayer *layer, CATransform3D from, CATransform3D to, NSString *key) {

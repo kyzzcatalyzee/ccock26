@@ -129,6 +129,7 @@ BOOL PACCLIQApplyGlassOwn(UIView *host, CGFloat radius);
 void PACCLIQSuppressEdgesIn(UIView *root, NSTimeInterval dur);
 void PACCOpenSquash(UIViewController *overlay);
 NSInteger PACCPresentationStateExt(void);
+BOOL PACCClosingNowExt(void);
 void PACCSqueezeFeed(UIViewController *overlay, CGFloat y);
 void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate);
 void PACCCloseSquash(UIViewController *overlay);
