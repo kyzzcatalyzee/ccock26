@@ -575,7 +575,7 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
         _fresnelLayer.locations = ios27 ? @[@0.0, @0.02, @0.045, @0.08, @0.12, @0.88, @0.92, @0.955, @0.98, @1.0] : @[@0.0, @0.05, @0.13, @0.25, @0.40, @0.60, @0.75, @0.87, @0.95, @1.0];
         if (ios27) {
             // 0.8.160: the ends stay clearly visible (was 0.12), so the line follows the corner curve instead of stopping where the curve starts
-            static const CGFloat stops[12] = {0.12, 0.25, 0.42, 0.62, 0.82, 0.95, 0.95, 0.82, 0.62, 0.42, 0.25, 0.12};
+            static const CGFloat stops[12] = {0.42, 0.52, 0.63, 0.76, 0.88, 0.95, 0.95, 0.88, 0.76, 0.63, 0.52, 0.42};   // 0.8.160bk: the left / right ends (the vertical sides of a module) were 0.12 = almost no line on the sides, e.g. the right edge next to a slider
             NSMutableArray *cols = [NSMutableArray array], *locs = [NSMutableArray array];
             for (int k = 0; k < 12; k++) {
                 [cols addObject:(id)[UIColor colorWithWhite:1 alpha:stops[k] * maxAlpha].CGColor];

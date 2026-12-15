@@ -1826,35 +1826,41 @@ static UIView *PACBigMakeRoutePicker(void) {
 // 0.8.160az: the artwork colour is a soft glow around the artwork (radial gradient fading to nothing), not a flat tint over the whole card
 @interface PACArtGlow : UIView
 @property (nonatomic, strong) UIColor *glowColor;
-@property (nonatomic) CGFloat radiusFrac;   // 0.8.160be: glow radius as a fraction of the width (0 = default 0.85)
+@property (nonatomic) CGFloat radiusFrac;   // 0.8.160be: glow radius as a fraction of the width (0 = default 0.95)
+@property (nonatomic) BOOL bigArt;          // 0.8.160bl: a big artwork (opened card) hides the middle of the glow: wider and stronger there
 - (void)glowAroundRect:(CGRect)r;
 @end
 @implementation PACArtGlow
 + (Class)layerClass { return CAGradientLayer.class; }
 - (UIColor *)backgroundColor { return self.glowColor; }
-- (void)setBackgroundColor:(UIColor *)c {
-    self.glowColor = c;
+- (void)applyColors {
     CAGradientLayer *g = (CAGradientLayer *)self.layer;
     g.type = kCAGradientLayerRadial;
+    UIColor *c = self.glowColor;
     if (!c || CGColorGetAlpha(c.CGColor) < 0.01) { g.colors = nil; return; }
     CGFloat r = 0, gg = 0, b = 0, a = 0;
     [c getRed:&r green:&gg blue:&b alpha:&a];
-    g.colors = @[ (id)[UIColor colorWithRed:r green:gg blue:b alpha:MIN(1.0, a * 1.25)].CGColor,
-                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.75].CGColor,
-                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.45].CGColor,
-                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.18].CGColor,
-                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:0.0].CGColor ];
+    CGFloat k[5] = { 1.25, 0.75, 0.45, 0.18, 0.0 };
+    if (self.bigArt) { k[0] = 1.4; k[1] = 1.1; k[2] = 0.85; k[3] = 0.5; k[4] = 0.0; }
+    NSMutableArray *cols = [NSMutableArray array];
+    for (int n = 0; n < 5; n++) [cols addObject:(id)[UIColor colorWithRed:r green:gg blue:b alpha:MIN(1.0, a * k[n])].CGColor];
+    g.colors = cols;
     g.locations = @[ @0.0, @0.25, @0.5, @0.75, @1.0 ];
+}
+- (void)setBackgroundColor:(UIColor *)c {
+    self.glowColor = c;
+    [self applyColors];
 }
 - (void)glowAroundRect:(CGRect)r {
     CGSize S = self.bounds.size;
     if (S.width < 1 || S.height < 1) return;
     CAGradientLayer *g = (CAGradientLayer *)self.layer;
-    // 0.8.160bc: a big artwork (opened card) hides a glow that sits behind it and leaves a boxy frame around it: the light starts at the artwork's bottom edge instead and spreads into the card body
-    CGFloat cx = CGRectGetMidX(r) / S.width, cy = CGRectGetMidY(r) / S.height;   // 0.8.160bg: centred on the artwork again (the corner radius is clipped now, so no boxy edge)
+    BOOL big = (r.size.width > S.width * 0.5);
+    if (big != self.bigArt) { self.bigArt = big; [self applyColors]; }
+    CGFloat cx = CGRectGetMidX(r) / S.width, cy = CGRectGetMidY(r) / S.height;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     g.startPoint = CGPointMake(cx, cy);
-    CGFloat rf = self.radiusFrac > 0.0 ? self.radiusFrac : 0.95;
+    CGFloat rf = self.radiusFrac > 0.0 ? self.radiusFrac : (big ? 1.2 : 0.95);
     g.endPoint = CGPointMake(cx + rf, cy + rf * S.width / MAX(S.height, 1.0));
     [CATransaction commit];
 }
@@ -2510,6 +2516,8 @@ static UIView *PACStockGlowContainer(UIView *host);
     UIView *h = self.host;
     UIView *cont = h ? PACStockGlowContainer(h) : nil;
     if (!h || !cont || self.superview != h || !self.window) return;
+    self.hidden = gCCAModuleExpanded;   // hidden while the module is opened (the big card is shown then)
+    if (self.hidden) return;
     NSMutableArray *ivs = [NSMutableArray array];
     PACBigCollect(h, UIImageView.class, 0, ivs);
     UIImageView *best = nil;
@@ -2571,7 +2579,7 @@ void PACCBigStyle(UIViewController *m, NSString *mid, NSUInteger w, NSUInteger h
     BOOL musicExp = (kind == 2 && expanded && gEnabled);
     if (musicExp) big = YES;
     // 0.8.160bb: the original Music 2x2 module gets the artwork light; every other case removes it
-    PACStockGlowSet(host, kind == 2 && !big && !expanded && gEnabled);
+    if (!expanded) PACStockGlowSet(host, kind == 2 && !big && gEnabled);   // 0.8.160bm: untouched while expanded: it only hides itself, so it is back when the module closes
     if ((expanded && !musicExp) || !big || !gEnabled || PACCBigKind(mid) == 0 ||
         host.bounds.size.width < 60 || host.bounds.size.height < 40) {
         if (existing) {
