@@ -574,9 +574,7 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
 }
 - (void)applyTo:(UIView *)cv {
     BOOL off = (_p < 0.0005);
-    if (!off && fabs(_p - _applied) < (_usingExt ? 0.02 : 0.004) && _dir == _appliedDir) return;
-    // 0.8.160ah: CC pull squeeze redraws every module's blur, so it is applied at most ~30 times a second
-    if (!off && _usingExt) { static CFTimeInterval sLastExtApply; CFTimeInterval nw = CACurrentMediaTime(); if (nw - sLastExtApply < 0.033) return; sLastExtApply = nw; }
+    if (!off && fabs(_p - _applied) < 0.004 && _dir == _appliedDir) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (off) {
@@ -660,7 +658,7 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
     CGFloat dt = _lastT > 0.0 ? MIN(0.05, MAX(0.001, now - _lastT)) : (1.0 / 60.0);
     _lastT = now;
     CGFloat sig;
-    BOOL ext = (now - _extT) < 0.12;
+    BOOL ext = ((now - _extT) < 0.12) || (_usingExt && _p > 0.0005);   // 0.8.160ai: stay in the CC-pull mode until the squeeze has faded, never fall into the page-swipe branch (it shifted the modules up by itself)
     if (ext) sig = _ext; else sig = [self signalFor:cv];
     if (_pulling && !ext) [self endPull:cv];
     if (ext != _usingExt) { _usingExt = ext; _haveSig = NO; }   // the two signals live in different coordinates: restart the distance
