@@ -6082,6 +6082,8 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
         NSInteger wantH = [st[1] integerValue] + (NSInteger)llround(t.y / (kPACStep * PACSS()));
         NSUInteger w = 0, h = 0;
         PACCBigSnapSize(cd[@"mid"], wantW, wantH, &w, &h);
+        // 0.8.160bd: a Music COPY (not merged with the original module) never goes down to 2x2: 4x1 / 4x2 is the smallest
+        if (PACCBigKind(cd[@"mid"]) == 2 && w == 2 && h == 2) { w = 4; h = (wantH <= 1) ? 1 : 2; }
         if (!w || !h) return;
         if (w == [cd[@"w"] unsignedIntegerValue] && h == [cd[@"h"] unsignedIntegerValue]) return;
         if (!PACCloneFits(ov, cid, [cd[@"c"] unsignedIntegerValue], [cd[@"a"] unsignedIntegerValue], w, h)) {

@@ -40,7 +40,7 @@ int PACCBigKind(NSString *mid) {
 BOOL PACCBigSizeAllowed(NSString *mid, NSUInteger w, NSUInteger h) {
     int k = PACCBigKind(mid);
     if (k == 1) return (w == 2 && h == 2) || (w == 4 && (h == 4 || h == 7 || h == 8));
-    if (k == 2) return (w == 4 && (h == 1 || h == 2 || h == 4 || h == 7 || h == 8));   // 0.8.160ba: no custom Music 2x2 any more (the original module is used)
+    if (k == 2) return (w == 2 && h == 2) || (w == 4 && (h == 1 || h == 2 || h == 4 || h == 7 || h == 8));   // 2x2 stays selectable: it is the ORIGINAL module (0.8.160bc)
     if (k == 3) return (w == 1 && h == 1) || (w == 2 && h == 1);
     return NO;
 }
@@ -1826,6 +1826,7 @@ static UIView *PACBigMakeRoutePicker(void) {
 // 0.8.160az: the artwork colour is a soft glow around the artwork (radial gradient fading to nothing), not a flat tint over the whole card
 @interface PACArtGlow : UIView
 @property (nonatomic, strong) UIColor *glowColor;
+@property (nonatomic) CGFloat radiusFrac;   // 0.8.160be: glow radius as a fraction of the width (0 = default 0.85)
 - (void)glowAroundRect:(CGRect)r;
 @end
 @implementation PACArtGlow
@@ -1838,19 +1839,24 @@ static UIView *PACBigMakeRoutePicker(void) {
     if (!c || CGColorGetAlpha(c.CGColor) < 0.01) { g.colors = nil; return; }
     CGFloat r = 0, gg = 0, b = 0, a = 0;
     [c getRed:&r green:&gg blue:&b alpha:&a];
-    g.colors = @[ (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 1.25].CGColor,
+    g.colors = @[ (id)[UIColor colorWithRed:r green:gg blue:b alpha:a].CGColor,
                   (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.55].CGColor,
+                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.22].CGColor,
+                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.06].CGColor,
                   (id)[UIColor colorWithRed:r green:gg blue:b alpha:0.0].CGColor ];
-    g.locations = @[ @0.0, @0.5, @1.0 ];
+    g.locations = @[ @0.0, @0.25, @0.5, @0.75, @1.0 ];
 }
 - (void)glowAroundRect:(CGRect)r {
     CGSize S = self.bounds.size;
     if (S.width < 1 || S.height < 1) return;
     CAGradientLayer *g = (CAGradientLayer *)self.layer;
-    CGFloat cx = CGRectGetMidX(r) / S.width, cy = CGRectGetMidY(r) / S.height;
+    // 0.8.160bc: a big artwork (opened card) hides a glow that sits behind it and leaves a boxy frame around it: the light starts at the artwork's bottom edge instead and spreads into the card body
+    BOOL bigArt = (r.size.width > S.width * 0.5);
+    CGFloat cx = CGRectGetMidX(r) / S.width, cy = (bigArt ? CGRectGetMaxY(r) : CGRectGetMidY(r)) / S.height;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     g.startPoint = CGPointMake(cx, cy);
-    g.endPoint = CGPointMake(cx + 0.95, cy + MIN(0.95, 0.95 * S.width / MAX(S.height, 1.0)));
+    CGFloat rf = self.radiusFrac > 0.0 ? self.radiusFrac : 0.85;
+    g.endPoint = CGPointMake(cx + rf, cy + rf * S.width / MAX(S.height, 1.0));
     [CATransaction commit];
 }
 @end
@@ -2029,6 +2035,9 @@ static UIColor *PACBigArtColor(UIImage *img) {
 
 - (void)layoutSubviews {
     [self layoutSubviewsCore];
+    _artTint.layer.cornerRadius = self.layer.cornerRadius;   // 0.8.160bd: the light follows the card's rounded corners (it showed square corners)
+    _artTint.layer.cornerCurve = kCACornerCurveContinuous;
+    _artTint.layer.masksToBounds = YES;
     _artTint.hidden = (self.bounds.size.width < 260.0 && self.bounds.size.height >= 120.0);   // 0.8.160ba: never any artwork light on a 2x2 tile
     [_artTint glowAroundRect:_art.frame];
 }
@@ -2385,7 +2394,7 @@ static UIColor *PACBigArtColor(UIImage *img) {
                     s->_artHash = hsh;
                     s->_art.image = img; s->_art.contentMode = UIViewContentModeScaleAspectFill;
                     UIColor *tc = PACBigArtColor(img);
-                    UIColor *to = tc ? [tc colorWithAlphaComponent:0.55] : UIColor.clearColor;
+                    UIColor *to = tc ? [tc colorWithAlphaComponent:0.72] : UIColor.clearColor;
                     [UIView animateWithDuration:0.35 animations:^{ s->_artTint.backgroundColor = to; }];
                 }
             }
@@ -2511,12 +2520,15 @@ static const NSInteger kPACStockGlowTag = 190777;
     }
     [self.superview sendSubviewToBack:self];
     self.frame = h.bounds;
+    self.layer.cornerRadius = h.layer.cornerRadius > 0.5 ? h.layer.cornerRadius : 33.0;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+    self.layer.masksToBounds = YES;
     if (!best) { if (self.lastImage) { self.lastImage = nil; self.backgroundColor = UIColor.clearColor; } return; }
     [self glowAroundRect:[h convertRect:best.bounds fromView:best]];
     if (best.image != self.lastImage) {
         self.lastImage = best.image;
         UIColor *c = PACBigArtColor(best.image);
-        self.backgroundColor = c ? [c colorWithAlphaComponent:0.55] : UIColor.clearColor;
+        self.backgroundColor = c ? [c colorWithAlphaComponent:0.72] : UIColor.clearColor;
     }
 }
 @end
@@ -2527,6 +2539,7 @@ static void PACStockGlowSet(UIView *host, BOOL on) {
     if (g) return;
     g = [PACStockGlow new];
     g.tag = kPACStockGlowTag;
+    g.radiusFrac = 0.45;   // the original 2x2: the light stays in the top-left, around the artwork only
     g.userInteractionEnabled = NO;
     g.host = host;
     g.frame = host.bounds;
