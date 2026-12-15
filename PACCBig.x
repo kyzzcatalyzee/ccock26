@@ -1851,11 +1851,10 @@ static UIView *PACBigMakeRoutePicker(void) {
     if (S.width < 1 || S.height < 1) return;
     CAGradientLayer *g = (CAGradientLayer *)self.layer;
     // 0.8.160bc: a big artwork (opened card) hides a glow that sits behind it and leaves a boxy frame around it: the light starts at the artwork's bottom edge instead and spreads into the card body
-    BOOL bigArt = (r.size.width > S.width * 0.5);
-    CGFloat cx = CGRectGetMidX(r) / S.width, cy = (bigArt ? CGRectGetMaxY(r) : CGRectGetMidY(r)) / S.height;
+    CGFloat cx = CGRectGetMidX(r) / S.width, cy = CGRectGetMidY(r) / S.height;   // 0.8.160bg: centred on the artwork again (the corner radius is clipped now, so no boxy edge)
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     g.startPoint = CGPointMake(cx, cy);
-    CGFloat rf = self.radiusFrac > 0.0 ? self.radiusFrac : 0.85;
+    CGFloat rf = self.radiusFrac > 0.0 ? self.radiusFrac : 0.95;
     g.endPoint = CGPointMake(cx + rf, cy + rf * S.width / MAX(S.height, 1.0));
     [CATransaction commit];
 }
@@ -2486,6 +2485,7 @@ static void PACBigHideModuleMaterialEx(UIView *host, BOOL hide, BOOL includeLG) 
 #pragma mark - artwork light on the ORIGINAL Music 2x2 module (0.8.160bb)
 
 static const NSInteger kPACStockGlowTag = 190777;
+static UIView *PACStockGlowContainer(UIView *host);
 
 @interface PACStockGlow : PACArtGlow
 @property (nonatomic, weak) UIView *host;
@@ -2508,7 +2508,8 @@ static const NSInteger kPACStockGlowTag = 190777;
 - (void)dealloc { [_t invalidate]; }
 - (void)scan {
     UIView *h = self.host;
-    if (!h || !self.window) return;
+    UIView *cont = h ? PACStockGlowContainer(h) : nil;
+    if (!h || !cont || self.superview != h || !self.window) return;
     NSMutableArray *ivs = [NSMutableArray array];
     PACBigCollect(h, UIImageView.class, 0, ivs);
     UIImageView *best = nil;
@@ -2518,13 +2519,16 @@ static const NSInteger kPACStockGlowTag = 190777;
         if (w < 30.0 || hh < 30.0 || w > h.bounds.size.width * 0.8 || fabs(w - hh) > 6.0) continue;   // square artwork
         if (!best || w > best.bounds.size.width) best = iv;
     }
-    [self.superview sendSubviewToBack:self];
-    self.frame = h.bounds;
-    self.layer.cornerRadius = h.layer.cornerRadius > 0.5 ? h.layer.cornerRadius : 33.0;
+    [h sendSubviewToBack:self];
+    self.frame = [h convertRect:cont.bounds fromView:cont];   // exactly the visible card, wherever the module view sits
+    self.layer.cornerRadius = cont.layer.cornerRadius > 0.5 ? cont.layer.cornerRadius : 33.0;
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.layer.masksToBounds = YES;
     if (!best) { if (self.lastImage) { self.lastImage = nil; self.backgroundColor = UIColor.clearColor; } return; }
-    [self glowAroundRect:[h convertRect:best.bounds fromView:best]];
+    [self glowAroundRect:[self convertRect:best.bounds fromView:best]];
+    { static int sGl = 0; if (sGl < 12) { sGl++; PACCSizeLog([NSString stringWithFormat:@"stock glow: cont %@ f %@ b %@ r %.1f | host f %@ b %@ | art %@ | glow f %@",
+        NSStringFromClass(cont.class), NSStringFromCGRect(cont.frame), NSStringFromCGRect(cont.bounds), cont.layer.cornerRadius,
+        NSStringFromCGRect(h.frame), NSStringFromCGRect(h.bounds), NSStringFromCGRect([self convertRect:best.bounds fromView:best]), NSStringFromCGRect(self.frame)]); } }
     if (best.image != self.lastImage) {
         self.lastImage = best.image;
         UIColor *c = PACBigArtColor(best.image);
@@ -2533,17 +2537,26 @@ static const NSInteger kPACStockGlowTag = 190777;
 }
 @end
 
+static UIView *PACStockGlowContainer(UIView *host) {
+    Class cc = NSClassFromString(@"CCUIContentModuleContainerView");
+    UIView *c = host;
+    while (c && cc && ![c isKindOfClass:cc]) c = c.superview;
+    return c ?: host;
+}
+
 static void PACStockGlowSet(UIView *host, BOOL on) {
+    // 0.8.160bh: the light lives in the module view (ABOVE the module's own material, which hid it in 160bg) but is sized / clipped to the visible card (the container)
     PACStockGlow *g = (PACStockGlow *)[host viewWithTag:kPACStockGlowTag];
+    UIView *cont0 = PACStockGlowContainer(host);
+    if (cont0 != host) [[cont0 viewWithTag:kPACStockGlowTag] removeFromSuperview];   // the 160bg placement
     if (!on) { [g removeFromSuperview]; return; }
     if (g) return;
     g = [PACStockGlow new];
     g.tag = kPACStockGlowTag;
-    g.radiusFrac = 0.45;   // the original 2x2: the light stays in the top-left, around the artwork only
     g.userInteractionEnabled = NO;
     g.host = host;
+    g.radiusFrac = 0.45;   // the original 2x2: the light stays in the top-left, around the artwork only
     g.frame = host.bounds;
-    g.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [host insertSubview:g atIndex:0];
 }
 
