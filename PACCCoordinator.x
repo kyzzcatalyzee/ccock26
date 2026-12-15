@@ -423,13 +423,10 @@ BOOL gPACCRevealAll = NO;
     UIView *host = [overlay.view viewWithTag:kQuickAccessTag];
     UIView *indicator = [overlay.view viewWithTag:kPageIndicatorTag];
 
-    if (host) {
-        host.alpha = 0.0;
-        host.transform = CGAffineTransformMakeScale(0.6, 0.6);
-        [UIView animateWithDuration:0.45 delay:0.0 usingSpringWithDamping:0.7 initialSpringVelocity:0.5 options:UIViewAnimationOptionCurveEaseOut animations:^{
-            host.alpha = 1.0;
-            host.transform = CGAffineTransformIdentity;
-        } completion:nil];
+    if (host) {   // 0.8.160ar: the +/power buttons stay visible while Control Center is pulled (no fade / pop-in from nothing)
+        [host.layer removeAllAnimations];
+        host.alpha = 1.0;
+        host.transform = CGAffineTransformIdentity;
     }
     if (indicator) {
         [indicator.layer removeAllAnimations];
@@ -440,20 +437,8 @@ BOOL gPACCRevealAll = NO;
 }
 
 - (void)animateElementsOutForOverlay:(UIViewController *)overlay {
-    UIView *indicator = [overlay.view viewWithTag:kPageIndicatorTag];
-
-    UIView *qhost = [overlay.view viewWithTag:kQuickAccessTag];
-    [UIView animateWithDuration:0.2 animations:^{
-        if (qhost) qhost.alpha = 0.0;
-        if (indicator) {
-            indicator.alpha = 0.0;
-        }
-    } completion:^(BOOL finished) {
-        if (indicator) {
-            indicator.hidden = YES;
-            indicator.alpha = 1.0;
-        }
-    }];
+    // 0.8.160ar: the buttons and the page indicator are no longer faded out while Control Center is pulled / closed
+    (void)overlay;
 }
 
 - (void)updateQuickAccessButtonsForOverlay:(UIViewController *)overlay {

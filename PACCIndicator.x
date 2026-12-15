@@ -459,6 +459,7 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
 - (void)pulse:(UIView *)cv opening:(BOOL)opening;
 - (void)kickLong:(UIView *)cv;
 - (void)feed:(CGFloat)y cv:(UIView *)cv follow:(BOOL)follow;
+- (void)letGo;
 @end
 
 @implementation PACCSqueezeDriver
@@ -494,6 +495,12 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
 // CC open / close: the stock animation starts a moment after the state change, so wait up to 1 s for it to begin moving
 - (void)kickLong:(UIView *)cv { [self kick:cv]; _aliveUntil = CACurrentMediaTime() + 1.0; }
 // finger position of the Control Center pull / dismissal gesture itself (hooked in tweak.xm): used instead of the measured grid movement while it is fresh
+// 0.8.160aq: the finger lifted from the CC pull: return to normal right now (no waiting for idle frames), and ignore the slide that follows
+- (void)letGo {
+    if (_p < 0.0005 && _target < 0.0005) return;
+    _target = 0.0; _moving = NO; _releasing = NO; _force = 0.0; _forceUntil = 0.0;
+    _postRelease = YES; _softReturn = YES; _idle = 0;
+}
 - (void)feed:(CGFloat)y cv:(UIView *)cv follow:(BOOL)follow {
     CFTimeInterval nowF = CACurrentMediaTime();
     // several hooks report the same touch event: ignore the repeats (they doubled the work and made the pull lag)
@@ -731,13 +738,13 @@ void PACCSqueezePull(UIViewController *overlay, CGFloat y, NSInteger gstate) {
     if (!overlay) return;
     UIView *cv = ModuleCollection(overlay).view;
     if (!cv) return;
-    sPACCFingerDown = (gstate == 1 || gstate == 2);
+    { BOOL was = sPACCFingerDown; sPACCFingerDown = (gstate == 1 || gstate == 2); if (was && !sPACCFingerDown) [[PACCSqueezeDriver shared] letGo]; }
     if (gstate >= 3) { [[PACCSqueezeDriver shared] endPull:cv]; return; }
     if (gstate == 1) { sPullBaseSet = NO; sPullStock = NO; }
     [[PACCSqueezeDriver shared] feed:y cv:cv follow:YES];
 }
 // 0.8.160ap: the pull that OPENS Control Center only goes through begin/update/endPresentation (no dismissal pan states), so tweak.xm tells us when the finger is down
-void PACCSqueezeFingerDown(BOOL down) { sPACCFingerDown = down; }
+void PACCSqueezeFingerDown(BOOL down) { BOOL was = sPACCFingerDown; sPACCFingerDown = down; if (was && !down) [[PACCSqueezeDriver shared] letGo]; }
 static void PACCSqueezeKickLong(UIView *cv) { [[PACCSqueezeDriver shared] kickLong:cv]; }
 __attribute__((unused)) static void PACCSqueezePulse(UIView *cv, BOOL opening) { [[PACCSqueezeDriver shared] pulse:cv opening:opening]; }
 
