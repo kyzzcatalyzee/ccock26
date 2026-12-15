@@ -1839,10 +1839,10 @@ static UIView *PACBigMakeRoutePicker(void) {
     if (!c || CGColorGetAlpha(c.CGColor) < 0.01) { g.colors = nil; return; }
     CGFloat r = 0, gg = 0, b = 0, a = 0;
     [c getRed:&r green:&gg blue:&b alpha:&a];
-    g.colors = @[ (id)[UIColor colorWithRed:r green:gg blue:b alpha:a].CGColor,
-                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.55].CGColor,
-                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.22].CGColor,
-                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.06].CGColor,
+    g.colors = @[ (id)[UIColor colorWithRed:r green:gg blue:b alpha:MIN(1.0, a * 1.25)].CGColor,
+                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.75].CGColor,
+                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.45].CGColor,
+                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.18].CGColor,
                   (id)[UIColor colorWithRed:r green:gg blue:b alpha:0.0].CGColor ];
     g.locations = @[ @0.0, @0.25, @0.5, @0.75, @1.0 ];
 }
@@ -2514,9 +2514,9 @@ static UIView *PACStockGlowContainer(UIView *host);
     PACBigCollect(h, UIImageView.class, 0, ivs);
     UIImageView *best = nil;
     for (UIImageView *iv in ivs) {
-        if (!iv.image || iv.hidden || iv.alpha < 0.05 || iv.superview == self) continue;
+        if (!iv.image || iv.superview == self) continue;
         CGFloat w = iv.bounds.size.width, hh = iv.bounds.size.height;
-        if (w < 30.0 || hh < 30.0 || w > h.bounds.size.width * 0.8 || fabs(w - hh) > 6.0) continue;   // square artwork
+        if (w < 20.0 || hh < 20.0 || fabs(w - hh) > 6.0) continue;   // square artwork (the log showed its frame can sit off-screen in the 2x2 layout, so only the image is used, not its position)
         if (!best || w > best.bounds.size.width) best = iv;
     }
     [h sendSubviewToBack:self];
@@ -2525,10 +2525,8 @@ static UIView *PACStockGlowContainer(UIView *host);
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.layer.masksToBounds = YES;
     if (!best) { if (self.lastImage) { self.lastImage = nil; self.backgroundColor = UIColor.clearColor; } return; }
-    [self glowAroundRect:[self convertRect:best.bounds fromView:best]];
-    { static int sGl = 0; if (sGl < 12) { sGl++; PACCSizeLog([NSString stringWithFormat:@"stock glow: cont %@ f %@ b %@ r %.1f | host f %@ b %@ | art %@ | glow f %@",
-        NSStringFromClass(cont.class), NSStringFromCGRect(cont.frame), NSStringFromCGRect(cont.bounds), cont.layer.cornerRadius,
-        NSStringFromCGRect(h.frame), NSStringFromCGRect(h.bounds), NSStringFromCGRect([self convertRect:best.bounds fromView:best]), NSStringFromCGRect(self.frame)]); } }
+    CGSize S = self.bounds.size;
+    [self glowAroundRect:CGRectMake(S.width * 0.09, S.height * 0.09, S.width * 0.30, S.height * 0.30)];   // top-left, where the 2x2 artwork sits
     if (best.image != self.lastImage) {
         self.lastImage = best.image;
         UIColor *c = PACBigArtColor(best.image);

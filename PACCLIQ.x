@@ -444,6 +444,24 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
         }
         if ([NSStringFromClass(a.class) isEqualToString:@"CCUIContentModuleContainerView"]) break;
     }
+    {   // 0.8.160bj: diagnostic: a glass edge that is cut off usually means the glass is not the same size as the module container that clips it
+        static int sSpecLog = 0;
+        if (sSpecLog < 40) {
+            Class ccv = NSClassFromString(@"CCUIContentModuleContainerView");
+            UIView *ct = self.superview;
+            while (ct && ccv && ![ct isKindOfClass:ccv]) ct = ct.superview;
+            if (ct) {
+                CGRect cr = [self convertRect:self.bounds toView:ct];
+                BOOL bad = fabs(cr.size.width - ct.bounds.size.width) > 2.0 || fabs(cr.size.height - ct.bounds.size.height) > 2.0 ||
+                           fabs(cr.origin.x) > 1.5 || fabs(cr.origin.y) > 1.5 || ct.layer.masksToBounds == NO;
+                if (bad) {
+                    sSpecLog++;
+                    PACCSizeLog([NSString stringWithFormat:@"spec mismatch: glass in container %@ vs container %@ (frame %@) clip %d r %.1f mode %d",
+                                 NSStringFromCGRect(cr), NSStringFromCGRect(ct.bounds), NSStringFromCGRect(ct.frame), (int)ct.layer.masksToBounds, ct.layer.cornerRadius, mode]);
+                }
+            }
+        }
+    }
     if (_suppressed) {
         _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
         _edgeLayer.hidden = YES; _glowLayer.hidden = YES;
