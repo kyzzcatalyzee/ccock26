@@ -1306,6 +1306,17 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
 - (void)beginPresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
     %orig;
     PACCSqueezeFingerDown(YES);
+    {   // 0.8.160ay: diagnostic: where are the +/power buttons and the page indicator while the CC is pulled?
+        static int sBtnLog = 0;
+        if (sBtnLog < 40) {
+            UIViewController *ovd = (UIViewController *)(id)self;
+            UIView *qh = [ovd.view viewWithTag:kQuickAccessTag], *pi = [ovd.view viewWithTag:kPageIndicatorTag];
+            sBtnLog++;
+            PACCSizeLog([NSString stringWithFormat:@"pull btn: host %@ a %.2f hid %d fr %@ sup %d | ind %@ a %.2f hid %d | pstate %ld stable %ld ovA %.2f",
+                         qh ? @"yes" : @"NO", qh.alpha, (int)qh.hidden, qh ? NSStringFromCGRect(qh.frame) : @"-", (int)(qh.superview != nil),
+                         pi ? @"yes" : @"NO", pi.alpha, (int)pi.hidden, (long)gPACCPState, (long)gPACCLastStable, ovd.view.alpha]);
+        }
+    }
     if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
 }
 - (void)updatePresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {

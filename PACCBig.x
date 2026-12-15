@@ -40,7 +40,7 @@ int PACCBigKind(NSString *mid) {
 BOOL PACCBigSizeAllowed(NSString *mid, NSUInteger w, NSUInteger h) {
     int k = PACCBigKind(mid);
     if (k == 1) return (w == 2 && h == 2) || (w == 4 && (h == 4 || h == 7 || h == 8));
-    if (k == 2) return (w == 2 && h == 2) || (w == 4 && (h == 1 || h == 2 || h == 4 || h == 7 || h == 8));
+    if (k == 2) return (w == 4 && (h == 1 || h == 2 || h == 4 || h == 7 || h == 8));   // 0.8.160ba: no custom Music 2x2 any more (the original module is used)
     if (k == 3) return (w == 1 && h == 1) || (w == 2 && h == 1);
     return NO;
 }
@@ -1823,6 +1823,38 @@ static UIView *PACBigMakeRoutePicker(void) {
     return v;
 }
 
+// 0.8.160az: the artwork colour is a soft glow around the artwork (radial gradient fading to nothing), not a flat tint over the whole card
+@interface PACArtGlow : UIView
+@property (nonatomic, strong) UIColor *glowColor;
+- (void)glowAroundRect:(CGRect)r;
+@end
+@implementation PACArtGlow
++ (Class)layerClass { return CAGradientLayer.class; }
+- (UIColor *)backgroundColor { return self.glowColor; }
+- (void)setBackgroundColor:(UIColor *)c {
+    self.glowColor = c;
+    CAGradientLayer *g = (CAGradientLayer *)self.layer;
+    g.type = kCAGradientLayerRadial;
+    if (!c || CGColorGetAlpha(c.CGColor) < 0.01) { g.colors = nil; return; }
+    CGFloat r = 0, gg = 0, b = 0, a = 0;
+    [c getRed:&r green:&gg blue:&b alpha:&a];
+    g.colors = @[ (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 1.25].CGColor,
+                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:a * 0.55].CGColor,
+                  (id)[UIColor colorWithRed:r green:gg blue:b alpha:0.0].CGColor ];
+    g.locations = @[ @0.0, @0.5, @1.0 ];
+}
+- (void)glowAroundRect:(CGRect)r {
+    CGSize S = self.bounds.size;
+    if (S.width < 1 || S.height < 1) return;
+    CAGradientLayer *g = (CAGradientLayer *)self.layer;
+    CGFloat cx = CGRectGetMidX(r) / S.width, cy = CGRectGetMidY(r) / S.height;
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    g.startPoint = CGPointMake(cx, cy);
+    g.endPoint = CGPointMake(cx + 0.95, cy + MIN(0.95, 0.95 * S.width / MAX(S.height, 1.0)));
+    [CATransaction commit];
+}
+@end
+
 // 0.8.160at: colour of the artwork (soft tint behind the Music card, like the reference): saturation-weighted average of a tiny copy of the image
 static UIColor *PACBigArtColor(UIImage *img) {
     if (!img.CGImage) return nil;
@@ -1850,7 +1882,7 @@ static UIColor *PACBigArtColor(UIImage *img) {
 @implementation PACBigMusic {
     UIView *_route;
     UIView *_blur;
-    UIView *_artTint;
+    PACArtGlow *_artTint;
     UIImageView *_art;
     UILabel *_title, *_artist, *_elapsed, *_remaining;
     UIButton *_prev, *_play, *_next;
@@ -1878,7 +1910,7 @@ static UIColor *PACBigArtColor(UIImage *img) {
         _blur = PACBigMediaMaterial();
         _blur.userInteractionEnabled = NO;
         [self addSubview:_blur];
-        _artTint = [UIView new];   // 0.8.160at
+        _artTint = [PACArtGlow new];   // 0.8.160at
         _artTint.userInteractionEnabled = NO;
         _artTint.backgroundColor = UIColor.clearColor;
         [self addSubview:_artTint];
@@ -1996,6 +2028,11 @@ static UIColor *PACBigArtColor(UIImage *img) {
 - (void)dealloc { [_timer invalidate]; }
 
 - (void)layoutSubviews {
+    [self layoutSubviewsCore];
+    _artTint.hidden = (self.bounds.size.width < 260.0 && self.bounds.size.height >= 120.0);   // 0.8.160ba: never any artwork light on a 2x2 tile
+    [_artTint glowAroundRect:_art.frame];
+}
+- (void)layoutSubviewsCore {
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
     BOOL wide42 = (self.compact && h >= 100.0 && h <= 220.0 && w >= h * 1.3);
@@ -2348,7 +2385,7 @@ static UIColor *PACBigArtColor(UIImage *img) {
                     s->_artHash = hsh;
                     s->_art.image = img; s->_art.contentMode = UIViewContentModeScaleAspectFill;
                     UIColor *tc = PACBigArtColor(img);
-                    UIColor *to = tc ? [tc colorWithAlphaComponent:0.45] : UIColor.clearColor;
+                    UIColor *to = tc ? [tc colorWithAlphaComponent:0.55] : UIColor.clearColor;
                     [UIView animateWithDuration:0.35 animations:^{ s->_artTint.backgroundColor = to; }];
                 }
             }
@@ -2437,6 +2474,66 @@ static void PACBigHideModuleMaterialEx(UIView *host, BOOL hide, BOOL includeLG) 
     }
 }
 
+#pragma mark - artwork light on the ORIGINAL Music 2x2 module (0.8.160bb)
+
+static const NSInteger kPACStockGlowTag = 190777;
+
+@interface PACStockGlow : PACArtGlow
+@property (nonatomic, weak) UIView *host;
+@property (nonatomic, weak) UIImage *lastImage;
+- (void)scan;
+@end
+@implementation PACStockGlow {
+    NSTimer *_t;
+}
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    [_t invalidate]; _t = nil;
+    if (self.window) {
+        __weak PACStockGlow *ws = self;
+        _t = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) { [ws scan]; }];
+        [[NSRunLoop mainRunLoop] addTimer:_t forMode:NSRunLoopCommonModes];
+        [self scan];
+    }
+}
+- (void)dealloc { [_t invalidate]; }
+- (void)scan {
+    UIView *h = self.host;
+    if (!h || !self.window) return;
+    NSMutableArray *ivs = [NSMutableArray array];
+    PACBigCollect(h, UIImageView.class, 0, ivs);
+    UIImageView *best = nil;
+    for (UIImageView *iv in ivs) {
+        if (!iv.image || iv.hidden || iv.alpha < 0.05 || iv.superview == self) continue;
+        CGFloat w = iv.bounds.size.width, hh = iv.bounds.size.height;
+        if (w < 30.0 || hh < 30.0 || w > h.bounds.size.width * 0.8 || fabs(w - hh) > 6.0) continue;   // square artwork
+        if (!best || w > best.bounds.size.width) best = iv;
+    }
+    [self.superview sendSubviewToBack:self];
+    self.frame = h.bounds;
+    if (!best) { if (self.lastImage) { self.lastImage = nil; self.backgroundColor = UIColor.clearColor; } return; }
+    [self glowAroundRect:[h convertRect:best.bounds fromView:best]];
+    if (best.image != self.lastImage) {
+        self.lastImage = best.image;
+        UIColor *c = PACBigArtColor(best.image);
+        self.backgroundColor = c ? [c colorWithAlphaComponent:0.55] : UIColor.clearColor;
+    }
+}
+@end
+
+static void PACStockGlowSet(UIView *host, BOOL on) {
+    PACStockGlow *g = (PACStockGlow *)[host viewWithTag:kPACStockGlowTag];
+    if (!on) { [g removeFromSuperview]; return; }
+    if (g) return;
+    g = [PACStockGlow new];
+    g.tag = kPACStockGlowTag;
+    g.userInteractionEnabled = NO;
+    g.host = host;
+    g.frame = host.bounds;
+    g.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [host insertSubview:g atIndex:0];
+}
+
 void PACCBigStyle(UIViewController *m, NSString *mid, NSUInteger w, NSUInteger h, BOOL expanded) {
     PACCCrumb("PACCBigStyle");
     UIView *host = m.view;
@@ -2449,6 +2546,8 @@ void PACCBigStyle(UIViewController *m, NSString *mid, NSUInteger w, NSUInteger h
     // 0.8.151: tapping the Music module (stock expanded view) shows our own full 4x7 Music card inside it instead
     BOOL musicExp = (kind == 2 && expanded && gEnabled);
     if (musicExp) big = YES;
+    // 0.8.160bb: the original Music 2x2 module gets the artwork light; every other case removes it
+    PACStockGlowSet(host, kind == 2 && !big && !expanded && gEnabled);
     if ((expanded && !musicExp) || !big || !gEnabled || PACCBigKind(mid) == 0 ||
         host.bounds.size.width < 60 || host.bounds.size.height < 40) {
         if (existing) {
