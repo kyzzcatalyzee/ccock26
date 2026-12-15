@@ -1826,7 +1826,7 @@ static UIView *PACBigMakeRoutePicker(void) {
 // 0.8.160at: colour of the artwork (soft tint behind the Music card, like the reference): saturation-weighted average of a tiny copy of the image
 static UIColor *PACBigArtColor(UIImage *img) {
     if (!img.CGImage) return nil;
-    const int N = 8;
+    enum { N = 8 };
     uint8_t buf[N * N * 4];
     memset(buf, 0, sizeof(buf));
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
