@@ -790,6 +790,7 @@ static BOOL PACCIsClosingNow(void) { return gPACCClosingNow; }
 static BOOL PACCStatusKeepVisible(void) {
     return gEnabled && gPACCLastStable == 1 && !gPACCClosingNow && !gEditModeActive && !gCCAModuleExpanded;
 }
+extern "C" BOOL PACCClosingNowExt(void);
 BOOL PACCClosingNowExt(void) { return gPACCClosingNow; }
 NSInteger PACCPresentationStateExt(void) { return gPACCPState; }   // 0.8.160: squeeze driver stays alive while CC is being pulled (2/3)
 
@@ -821,7 +822,7 @@ static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGF
             PACCSizeLog([NSString stringWithFormat:@"stock slide p %.3f ty %.1f h %.1f tx %.1f a %.3f d %.3f", pp, t.ty, h, t.tx, t.a, t.d]);
         }
     }
-    volatile BOOL extraDropOn = NO;   // 0.8.160q: stock iOS motion only, no extra drop (open or close); set YES to bring it back
+    volatile BOOL extraDropOn = YES;   // 0.8.160aa: back on (bottom-up CC = SlideUp provider only; the iOS 16 StatusBar provider is not hooked, so it stays stock)
     if (!extraDropOn || !gEnabled) return t;   // 0.8.160m: opening gets the same extra drop as closing, so it starts exactly where the close landed (no hold at the stock position)
     BOOL land = PACCLandscapeNow();
     double p = 1.0;
@@ -830,9 +831,12 @@ static CGAffineTransform PACCSlideTransformHook(id self, SEL _cmd, id state, CGF
     if (p >= 0.999) return t;
     if (p < 0.0) p = 0.0;
     CGFloat extra = (CGFloat)((1.0 - p) * (land ? kPACCLandExtraLandscape : kPACCLandExtra));
-    if (gPACCTfLogCount < 40) {
-        gPACCTfLogCount++;
-        PACCSizeLog([NSString stringWithFormat:@"slideTransform%@ p %.2f ty %.1f + %.1f", land ? @"(land)" : @"", p, t.ty, extra]);
+    {   // 0.8.160ab: one line per distinct progress (the provider is asked once per module), so a whole pull / close fits in the log
+        static double sLastP = -9.0;
+        if (gPACCTfLogCount < 300 && fabs(p - sLastP) > 0.004) {
+            gPACCTfLogCount++; sLastP = p;
+            PACCSizeLog([NSString stringWithFormat:@"slideTransform%@ p %.3f ty %.1f + %.1f h %.1f", land ? @"(land)" : @"", p, t.ty, extra, h]);
+        }
     }
     t.ty += extra;
     return t;
@@ -1304,7 +1308,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
 }
 - (void)updatePresentationWithLocation:(CGPoint)loc translation:(CGPoint)tr velocity:(CGPoint)vel {
     %orig;
-    { static NSUInteger sUpLog = 0; if (sUpLog < 0) { sUpLog++; PACCSizeLog([NSString stringWithFormat:@"updatePresentation tr %.1f,%.1f vel %.1f,%.1f", tr.x, tr.y, vel.x, vel.y]); } }
+    { static NSUInteger sUpLog = 0; if (sUpLog < 150) { sUpLog++; PACCSizeLog([NSString stringWithFormat:@"updatePresentation tr %.1f,%.1f vel %.1f,%.1f", tr.x, tr.y, vel.x, vel.y]); } }
     if (gEnabled && !gEditModeActive) PACCSqueezeFeed((UIViewController *)(id)self, tr.y);
 }
 - (void)_handleDismissalPanGestureRecognizer:(UIPanGestureRecognizer *)g {

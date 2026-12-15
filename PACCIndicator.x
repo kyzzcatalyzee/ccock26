@@ -32,6 +32,7 @@
 // 0.8.160: a page icon is held / was just released: the page teleports and the grid scales, which must not feed the squeeze driver
 static BOOL gPACCIconScrub = NO;
 #define kPACCPullFollow 0   // 0.8.160v: off for good - no motion of our own when pulling from the status bar, only stock iOS + the squeeze
+BOOL PACCClosingNowExt(void);   // 0.8.160am: declared here too (does not depend on PACC.h being copied)
 static BOOL sPACCFingerDown = NO;   // 0.8.160aj: finger is on the CC pull -> the squeeze is held while the finger rests
 static CGFloat sPullBaseOY = 0.0; static BOOL sPullBaseSet = NO, sPullStock = NO;   // 0.8.160u: does the stock iOS sheet already move with the finger?
 static CGFloat gPACCHeldRestC = 0.0;   // 0.8.160s: the page's resting centre (overlay y), taken before the hold changes anything
