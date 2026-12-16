@@ -702,7 +702,7 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
     } else if (step60 > kDragJitter) {
         if (!_moving) { _moving = YES; _anchor = prev; }
         _idle = 0;
-        _target = MIN(1.0, fabs(sig - _anchor) / kStretchRange);
+        _target = MIN(1.0, fabs(sig - _anchor) / (ext ? kStretchRange : 120.0));   // 0.8.160br: page swipes reach the full squeeze after ~120pt (was 220: a normal swipe only squeezed a little)
         if (fabs(sig - _anchor) > 2.0) _dir = ((sig >= _anchor) == !ext) ? 1.0 : -1.0;   // CC pull from the status bar: pull down grows DOWN (top edge stays below the status bar); page swipes grow against the drag   // screen y grows downward
     } else {
         if (ext && sPACCFingerDown && _target > 0.0) _idle = 0;   // finger rests while the CC is pulled: keep the squeeze until release or pulled back up
