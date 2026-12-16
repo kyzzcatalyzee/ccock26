@@ -737,6 +737,23 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
 }
 @end
 
+// 0.8.160cb: the pages of the clone cards (Connectivity / Music big cards) are separate views (tag 182200): while a page swipe is held they must be fully visible too
+static void PACCRevealCloneViews(UIView *root, BOOL log) {
+    if (!root) return;
+    NSMutableArray<UIView *> *q = [NSMutableArray arrayWithObject:root];
+    int seen = 0, forced = 0;
+    while (q.count && seen < 400) {
+        UIView *v = q.firstObject; [q removeObjectAtIndex:0]; seen++;
+        if (v.tag == 182200) {
+            CGFloat prod = 1.0; for (UIView *u = v; u; u = u.superview) prod *= u.alpha;
+            if (log) PACCSizeLog([NSString stringWithFormat:@"drag held: clone %@ alpha %.2f hidden %d chain %.2f super %@", NSStringFromCGRect(v.frame), v.alpha, (int)v.hidden, prod, NSStringFromClass(v.superview.class)]);
+            if (!v.hidden && v.alpha < 0.99) { v.alpha = 1.0; forced++; }
+            continue;
+        }
+        [q addObjectsFromArray:v.subviews];
+    }
+    if (log && forced) PACCSizeLog([NSString stringWithFormat:@"drag held: %d clone views were below alpha 1 and are forced to 1", forced]);
+}
 static void PACCSqueezeKick(UIView *cv) { [[PACCSqueezeDriver shared] kick:cv]; }
 static void PACCSqueezeTapSlide(UIView *cv) {
     CALayer *pl = (CALayer *)cv.layer.presentationLayer;
@@ -1139,6 +1156,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                 NSMutableArray<UIView *> *q3 = [NSMutableArray arrayWithObject:cv];
                 int n3 = 0;
                 PACCSizeLog([NSString stringWithFormat:@"drag held: ty %.0f reveal %d page %ld", ty, (int)gPACCRevealAll, (long)self.currentPage]);
+                PACCRevealCloneViews(cv, YES);
                 while (q3.count && n3 < 40) {
                     UIView *v3 = q3.firstObject; [q3 removeObjectAtIndex:0];
                     if (ccv3 && [v3 isKindOfClass:ccv3]) {
@@ -1159,6 +1177,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                 sRevealLast = nr;
                 gPACCRevealAll = YES;
                 [PACC.shared syncModuleVisibilityForOverlay:self.overlay animated:NO];
+                PACCRevealCloneViews(cv, NO);
             }
         }
         PACCSqueezeKick(cv);   // 0.8.160: new gesture-driven squeeze
