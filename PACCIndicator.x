@@ -1129,6 +1129,29 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         cv.layer.transform = CATransform3DIdentity;
         [CATransaction commit];
         (void)stretch;
+        {   // 0.8.160bx: diagnostic: while a swipe is held, log every module container: page, own alpha, hidden, layer opacity and the product of alpha up the chain (once per swipe, after 0.25 s)
+            static CFTimeInterval sDragT0 = 0.0; static BOOL sDragLogged = NO; static int sDragLines = 0;
+            CFTimeInterval nd = CACurrentMediaTime();
+            if (g.state == UIGestureRecognizerStateBegan) { sDragT0 = nd; sDragLogged = NO; }
+            else if (!sDragLogged && sDragLines < 120 && nd - sDragT0 > 0.25) {
+                sDragLogged = YES;
+                Class ccv3 = NSClassFromString(@"CCUIContentModuleContainerView");
+                NSMutableArray<UIView *> *q3 = [NSMutableArray arrayWithObject:cv];
+                int n3 = 0;
+                PACCSizeLog([NSString stringWithFormat:@"drag held: ty %.0f reveal %d page %ld", ty, (int)gPACCRevealAll, (long)self.currentPage]);
+                while (q3.count && n3 < 40) {
+                    UIView *v3 = q3.firstObject; [q3 removeObjectAtIndex:0];
+                    if (ccv3 && [v3 isKindOfClass:ccv3]) {
+                        CGFloat prod = 1.0; for (UIView *u = v3; u; u = u.superview) prod *= u.alpha;
+                        CALayer *pl3 = v3.layer.presentationLayer;
+                        PACCSizeLog([NSString stringWithFormat:@"drag held: ct %@ alpha %.2f hidden %d layerOp %.2f presOp %.2f chain %.2f", NSStringFromCGRect(v3.frame), v3.alpha, (int)v3.hidden, v3.layer.opacity, pl3 ? pl3.opacity : -1.0, prod]);
+                        sDragLines++; n3++;
+                        continue;
+                    }
+                    [q3 addObjectsFromArray:v3.subviews];
+                }
+            }
+        }
         {   // 0.8.160bw: the next page was still at alpha 0 while the finger held the swipe and only faded in after the release (video): keep everything revealed while dragging
             static CFTimeInterval sRevealLast = 0.0;
             CFTimeInterval nr = CACurrentMediaTime();
