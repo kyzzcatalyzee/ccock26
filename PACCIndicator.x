@@ -1129,6 +1129,15 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         cv.layer.transform = CATransform3DIdentity;
         [CATransaction commit];
         (void)stretch;
+        {   // 0.8.160bw: the next page was still at alpha 0 while the finger held the swipe and only faded in after the release (video): keep everything revealed while dragging
+            static CFTimeInterval sRevealLast = 0.0;
+            CFTimeInterval nr = CACurrentMediaTime();
+            if (g.state == UIGestureRecognizerStateChanged && nr - sRevealLast > 0.08) {
+                sRevealLast = nr;
+                gPACCRevealAll = YES;
+                [PACC.shared syncModuleVisibilityForOverlay:self.overlay animated:NO];
+            }
+        }
         PACCSqueezeKick(cv);   // 0.8.160: new gesture-driven squeeze
         return;
     }

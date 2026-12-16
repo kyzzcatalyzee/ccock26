@@ -366,6 +366,7 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
         if (!isfinite(budget)) budget = 8000.0;
         budget = MIN(32000.0, MAX(1000.0, budget));
         CGFloat scale = area <= 1.0 ? 0.75 : MIN(0.75, MAX(0.25, sqrt(budget / area)));
+        if (area > 1.0 && area <= 14000.0) scale = 1.0;   // 0.8.160bv: small modules (circles, 2x1 pills) render the glass at full resolution: at 0.75 the glass rim of some modules sat a few pt off the black edge line (log: all layers exactly aligned)
         if (!(freeNow && _appliedScale > 0.0) && fabs(scale - _appliedScale) > 0.02) {
             [layer setValue:@(scale) forKey:@"scale"];
             _appliedScale = scale;
