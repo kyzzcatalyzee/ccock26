@@ -5101,9 +5101,13 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch {
+    if ([g isKindOfClass:UILongPressGestureRecognizer.class] && objc_getAssociatedObject(g, kPACOwnGestureKey)) {   // 0.8.160ch: diagnostic: why the background hold does / does not start
+        static int sHoldDiag = 0;
+        if (sHoldDiag < 30) { sHoldDiag++; PACCSizeLog([NSString stringWithFormat:@"hold diag: allowed=%d enabled=%d editPref=%d land=%d root=%@ touch=%@", (int)PACEditAllowed(), (int)gEnabled, (int)gEditModeEnabled, (int)PACIsLandscape(), NSStringFromClass(UIApplication.sharedApplication.keyWindow.rootViewController.class), NSStringFromClass(touch.view.class)]); }
+    }
     if (!PACEditAllowed()) return NO;
     UIViewController *ov = OverlayIn(UIApplication.sharedApplication.keyWindow.rootViewController);
-    if (!ov) return NO;
+    if (!ov) { PACCSizeLog(@"hold diag: no overlay for the key window"); return NO; }
     if (g.view != ov.view) return YES;
     if ([g isKindOfClass:UILongPressGestureRecognizer.class]) {
         UIView *v = touch.view;
@@ -5114,6 +5118,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
             PACCSizeLog([NSString stringWithFormat:@"hold touch chain %@ edit=%d", ch, (int)gEditModeActive]);
         }
         while (v) {
+            if (v.tag == kPACCloneTag) { PACCSizeLog(@"hold blocked by clone card"); return NO; }   // 0.8.160cg: the big cards (copies / Connectivity / Music) are modules too
             for (UIViewController *m in ModuleControllers(ov)) {
                 if (m.view == v) { PACCSizeLog([NSString stringWithFormat:@"hold blocked by module %@", PACMid(m)]); return NO; }
             }
@@ -5142,6 +5147,12 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
     UIViewController *hitM = PACModuleAtPoint(lp, ov);
     PACCSizeLog([NSString stringWithFormat:@"bgHold at %@ module=%@", NSStringFromCGPoint(lp), hitM ? PACMid(hitM) : @"none"]);
     if (hitM) return;
+    {   // 0.8.160cg: holding a (clone) card never starts edit mode, only the empty background does
+        UIView *ht = [ov.view hitTest:lp withEvent:nil];
+        for (UIView *ha = ht; ha && ha != ov.view; ha = ha.superview) {
+            if (ha.tag == kPACCloneTag) { PACCSizeLog(@"bgHold on clone card: ignored"); return; }
+        }
+    }
     [self enterEditOverlay:ov];
 }
 
