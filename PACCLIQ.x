@@ -537,7 +537,7 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
     CGFloat fres = MAX(0.0, MIN(1.0, PACCLIQNumPref(@"Renderer.FresnelGlareStrength", 0.5)));
     CGFloat glare = MIN(1.0, fres * 0.50 * maxAlpha * (PACCLIQSpecularIOS27() ? 1.0 : 1.0));   // 0.8.160: iOS 27 mode: thin band only, so full strength is visible without fogging
     id clear = (id)UIColor.clearColor.CGColor;
-    const CGFloat edgeW = 1.0, specW = 0.85, inset = 1.0;
+    const CGFloat edgeW = 1.5, specW = 0.85, inset = 1.0;   // 0.8.160by: dark edge line 1.0 -> 1.5 pt: measured on the photo, its darkness varies 33..106 between modules / sides (sub-pixel position under the 0.91 grid scale), a thicker line stays visible everywhere
 
     if (!_fresnelLayer) {
         _fresnelLayer = [CAGradientLayer layer];
