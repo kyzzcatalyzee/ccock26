@@ -455,6 +455,7 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
 }
 + (instancetype)shared;
 - (void)releaseKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to;
+- (void)boostHold:(CGFloat)v;
 - (void)tapKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to;
 - (void)kick:(UIView *)cv;
 - (void)pulse:(UIView *)cv opening:(BOOL)opening;
@@ -472,6 +473,7 @@ static const CGFloat kReturnTau = 0.05 / 1.1;
 // the page slide after a release: the squeeze follows the slide's SPEED, so it fades smoothly and is gone exactly when the page arrives
 - (void)releaseKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to { _relFrom = from; _relTo = to; _releasing = YES; _softReturn = NO; _postRelease = NO; _relNatural = NO; _relArmed = NO; _relT = CACurrentMediaTime(); _relHold = MAX(_p, _target); [self kick:cv]; }
 // tapping a page icon: nobody drags, so the squeeze follows the slide itself and is let go at the same point as after a swipe
+- (void)boostHold:(CGFloat)v { if (_releasing) _relHold = MAX(_relHold, MIN(1.0, MAX(0.0, v))); }   // 0.8.160bu: a fast swipe ends before the squeeze had time to build up: hold at least this much while the page slides
 - (void)tapKick:(UIView *)cv from:(CGFloat)from to:(CGFloat)to { [self releaseKick:cv from:from to:to]; _relNatural = YES; }
 - (void)kick:(UIView *)cv {
     if (!cv) return;
@@ -1169,6 +1171,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     (void)endStretch;
     (void)jellyX; (void)jellyY;   // 0.8.160: the squeeze driver returns the tiles itself
     PACCSqueezeReleaseTo(cv, fromSub.m42, toSub.m42);
+    if (target != (NSInteger)self.dragStartPage) [[PACCSqueezeDriver shared] boostHold:MAX(fabs(vy) / 900.0, fabs(ty) / 140.0)];
     sSwipeAppliedStretch = 0.0;
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];

@@ -480,6 +480,31 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
             if (sZLog < 12 && isSlider) { sZLog++; PACCSizeLog([NSString stringWithFormat:@"slider container frame %@ bounds %@ clip %d", NSStringFromCGRect(ct.frame), NSStringFromCGRect(ct.bounds), (int)ct.layer.masksToBounds]); }
         }
     }
+    {   // 0.8.160bu: diagnostic: the black edge line of the modules next to a slider sits a few pt off the glass edge: log geometry of small modules (twice each: early and settled)
+        static int sGeoLog = 0;
+        static NSMapTable *seen = nil;
+        if (!seen) seen = [NSMapTable weakToStrongObjectsMapTable];
+        Class ccv2 = NSClassFromString(@"CCUIContentModuleContainerView");
+        UIView *ct2 = self.superview;
+        while (ct2 && ccv2 && ![ct2 isKindOfClass:ccv2]) ct2 = ct2.superview;
+        CGFloat cw = ct2 ? ct2.bounds.size.width : 0, ch = ct2 ? ct2.bounds.size.height : 0;
+        if (ct2 && ct2.window && sGeoLog < 30 && ((cw < 80 && ch < 80) || (cw > 160 && cw < 170 && ch < 80))) {
+            double t = CACurrentMediaTime();
+            NSNumber *first = [seen objectForKey:self];
+            if (!first || (first.doubleValue > 0 && t - first.doubleValue > 2.0)) {
+                [seen setObject:@(first ? -1.0 : t) forKey:self];
+                sGeoLog++;
+                CALayer *pc = ct2.layer.presentationLayer;
+                CALayer *pg = self.layer.presentationLayer;
+                CGRect gf = [self convertRect:self.bounds toView:ct2];
+                PACCSizeLog([NSString stringWithFormat:@"edge geo ct %@ glass-in-ct %@ glassBounds %@ pos %@ anchor %@ rect %@ radius %.1f | ct anims %@ pres sx %.3f sy %.3f ty %.2f tx %.2f | glass anims %@ pres sx %.3f sy %.3f | dark %@ spec %@",
+                             NSStringFromCGRect(ct2.frame), NSStringFromCGRect(gf), NSStringFromCGRect(self.layer.bounds), NSStringFromCGPoint(self.layer.position), NSStringFromCGPoint(self.layer.anchorPoint), NSStringFromCGRect(rect), radius,
+                             ct2.layer.animationKeys, pc ? pc.transform.m11 : 0, pc ? pc.transform.m22 : 0, pc ? pc.transform.m42 : 0, pc ? pc.transform.m41 : 0,
+                             self.layer.animationKeys, pg ? pg.transform.m11 : 0, pg ? pg.transform.m22 : 0,
+                             _darkLayer ? NSStringFromCGRect(_darkLayer.frame) : @"-", _specLayer ? NSStringFromCGRect(_specLayer.frame) : @"-"]);
+            }
+        }
+    }
     if (_suppressed) {
         _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
         _edgeLayer.hidden = YES; _glowLayer.hidden = YES;
