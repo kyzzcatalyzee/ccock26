@@ -1887,7 +1887,9 @@ static UIColor *PACBigArtColor(UIImage *img) {
         r += pr * w; g += pg * w; b += pb * w; wsum += w;
     }
     if (wsum <= 0.0) return nil;
-    return [UIColor colorWithRed:r / wsum green:g / wsum blue:b / wsum alpha:1.0];
+    r /= wsum; g /= wsum; b /= wsum;
+    if (MAX(r, MAX(g, b)) < 0.30) return nil;   // 0.8.160bn: dark / black artwork or the empty placeholder gives no light (it showed as an odd black glow)
+    return [UIColor colorWithRed:r green:g blue:b alpha:1.0];
 }
 
 @implementation PACBigMusic {

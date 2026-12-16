@@ -1149,7 +1149,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     self.dragging = NO;
     PACCReleaseScrollPans();
-    gPACCRevealAll = NO;
+    gPACCRevealAll = YES;   // 0.8.160bn: keep BOTH pages visible while the slide runs (the old page used to fade out at once on release); hidden again after the slide below
     gPagerScrubbing = NO;
     self.currentPage = (NSUInteger)target;
     gCurrentPage = target;
@@ -1183,6 +1183,12 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         if (!strong || strong.animationToken != token) return;
         gPageAnimating = NO;
         [strong captureCollectionBase];
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        CCAPageIndicator *strong = weakSelf;
+        if (!strong || strong.animationToken != token || strong.dragging || gPagerScrubbing) return;
+        gPACCRevealAll = NO;
+        [PACC.shared syncModuleVisibilityForOverlay:strong.overlay animated:NO];
     });
 }
 
