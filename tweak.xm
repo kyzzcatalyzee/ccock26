@@ -1441,6 +1441,7 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
             }
         }
 
+        PACCEnsureEditGestures(overlay);
         [PACC.shared updateQuickAccessButtonsForOverlay:overlay];
         [PACC.shared installPageIndicatorOnOverlay:overlay];
         [PACC.shared animateElementsInForOverlay:overlay];

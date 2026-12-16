@@ -4858,7 +4858,7 @@ static void PACSettleEditLayout(UIViewController *ov) {
     PACSettleEditLayoutEx(ov, YES);
 }
 
-static void PACCPortraitXformRefresh(UIViewController *ov) {
+static void PACCPortraitXformRefreshEx(UIViewController *ov, BOOL animated) {
     if (!ov || PACIsLandscape()) return;
     UIViewController *c = ModuleCollection(ov);
     if (!c.view) return;
@@ -4871,6 +4871,18 @@ static void PACCPortraitXformRefresh(UIViewController *ov) {
     [CATransaction setDisableActions:YES];
     c.view.layer.sublayerTransform = w;
     [CATransaction commit];
+    if (animated) {
+        CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"sublayerTransform"];
+        a.fromValue = [NSValue valueWithCATransform3D:t];
+        a.toValue = [NSValue valueWithCATransform3D:w];
+        a.duration = 0.45;
+        a.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.22 :1.0 :0.36 :1.0];
+        [c.view.layer addAnimation:a forKey:@"paccEditRise"];
+    }
+}
+
+static void PACCPortraitXformRefresh(UIViewController *ov) {
+    PACCPortraitXformRefreshEx(ov, NO);
 }
 
 // Edit mode: the Control Center status bar (CCUIStatusBar) is hidden while editing and shown again afterwards.
@@ -5160,7 +5172,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
     if (gEditModeActive || !ov) return;
     gEditModeActive = YES;
     PACCEditStatusBarHidden(ov, YES);
-    PACCPortraitXformRefresh(ov);
+    PACCPortraitXformRefreshEx(ov, YES);
     gPACEditEpoch++;
     gEditModeEnteredAt = CACurrentMediaTime();
     gPACPendingResizeID = nil;
@@ -7843,6 +7855,15 @@ static void PACInstallGestures(UIViewController *ov) {
     hold.delegate = [PACEditProxy shared];
     objc_setAssociatedObject(hold, kPACOwnGestureKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [ov.view addGestureRecognizer:hold];
+}
+
+void PACCEnsureEditGestures(UIViewController *ov) {   // 0.8.160ci: also installed from the presentation state (viewDidAppear alone never ran the install: log had no hold diag at all)
+    static int sEnsLog = 0;
+    if (!ov || !ov.view) return;
+    BOOL had = objc_getAssociatedObject(ov, kPACGestKey) != nil;
+    if (!PACEditAllowed()) { if (sEnsLog < 6) { sEnsLog++; PACCSizeLog([NSString stringWithFormat:@"edit gestures: not allowed (enabled %d editPref %d land %d)", (int)gEnabled, (int)gEditModeEnabled, (int)PACIsLandscape()]); } return; }
+    PACInstallGestures(ov);
+    if (!had && sEnsLog < 6) { sEnsLog++; PACCSizeLog([NSString stringWithFormat:@"edit gestures: installed on %@", NSStringFromClass(ov.class)]); }
 }
 
 static BOOL PACLandscapeIsSlider(NSString *mid) {

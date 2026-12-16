@@ -672,13 +672,10 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
     }
     _darkLayer.hidden = NO;
     // exactly on the glass edge (an inset left a lighter sliver of glass outside the dark line = a second line)
-    {   // 0.8.160cf: the black outline is made BIGGER (not thicker): same 1 pt line, but the whole outline sits 1 pt further out, so it is no longer cut / lost at the left and right extremes of round modules
-        const CGFloat ex = 1.0;
-        _darkLayer.frame = CGRectInset(rect, -ex, -ex);
-        _darkMask.frame = _darkLayer.bounds;
-        _darkMask.cornerRadius = radius + ex; _darkMask.cornerCurve = curve;
-        if (_darkExtra) { [_darkExtra removeFromSuperlayer]; _darkExtra = nil; _darkExtraGrad = nil; }
-    }
+    _darkLayer.frame = rect;   // 0.8.160ci: back to exactly on the glass edge (160cf moved it 1 pt outward: the line disappeared, something clips it there)
+    _darkMask.frame = CGRectMake(0, 0, rect.size.width, rect.size.height);
+    _darkMask.cornerRadius = radius; _darkMask.cornerCurve = curve;
+    if (_darkExtra) { [_darkExtra removeFromSuperlayer]; _darkExtra = nil; _darkExtraGrad = nil; }
     _specLayer.hidden = NO;
     _specLayer.frame = sr;
     _specMask.frame = CGRectMake(0, 0, sr.size.width, sr.size.height);

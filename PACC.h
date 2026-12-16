@@ -114,6 +114,7 @@ void PACCCrashLog(NSString *line);
 void PACCSizeLog(NSString *line);
 void PACCLandscapeRefresh(UIViewController *ov);
 void PACCSyncClones(UIViewController *overlay, BOOL animated);
+void PACCEnsureEditGestures(UIViewController *ov);
 void PACCFadeOutClones(UIViewController *overlay);
 void PACCResetClonesAfterDismiss(UIViewController *overlay);
 extern BOOL gPACCDismissing;
