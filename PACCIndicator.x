@@ -424,6 +424,7 @@ __attribute__((unused)) static void PACCAddModuleBounce(UIView *cv, CGFloat from
 static const CGFloat kStretchRange = 220.0;              // finger distance (pt) for the full squeeze
 static const CGFloat kStretchUp = 0.10;                  // up to 10% taller
 static const CGFloat kStretchIn = 0.05;                  // up to 5% narrower
+static CFTimeInterval sPACCSqResyncUntil = 0.0;   // 0.8.160bq: the squeeze signal follows tile opacity: after hiding the old page the signal jumps, which looked like a second squeeze; restart the signal while this is set
 static const CGFloat kDragJitter = 4.0;                  // pt per frame that counts as real movement
 static const NSInteger kIdleFramesToReturn = 4;         // still frames before the tiles start returning
 static const CGFloat kAttackTau = 0.10 / 1.1;
@@ -675,6 +676,7 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
         return;
     }
     _noWin = 0;
+    if (CACurrentMediaTime() < sPACCSqResyncUntil) _haveSig = NO;
     if (gPACCIconScrub) {   // page icon held: no squeeze from the teleport / scale of the grid; restart the signal afterwards
         _haveSig = NO; _moving = NO; _target = 0.0; _idle = 0; _lastT = 0.0;
         if (_p > 0.0) { _p = 0.0; [self applyTo:cv]; }
@@ -1187,6 +1189,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         CCAPageIndicator *strong = weakSelf;
         if (!strong || strong.animationToken != token || strong.dragging || gPagerScrubbing) return;
+        sPACCSqResyncUntil = CACurrentMediaTime() + 0.25;
         gPACCRevealAll = NO;
         [PACC.shared syncModuleVisibilityForOverlay:strong.overlay animated:NO];
     });

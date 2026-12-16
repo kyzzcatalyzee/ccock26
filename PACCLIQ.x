@@ -462,6 +462,24 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
             }
         }
     }
+    {   // 0.8.160bo: the black edge line next to a slider was invisible: something of the slider's module draws over its neighbour's edge. Neighbours of a slider are lifted above it (not while a module is expanded)
+        static int sZLog = 0;
+        Class ccv = NSClassFromString(@"CCUIContentModuleContainerView");
+        UIView *ct = self.superview;
+        while (ct && ccv && ![ct isKindOfClass:ccv]) ct = ct.superview;
+        if (ct) {
+            BOOL isSlider = NO;
+            NSMutableArray<UIView *> *sq = [NSMutableArray arrayWithArray:ct.subviews];
+            NSUInteger sn = 0;
+            while (sq.count && sn++ < 60) {
+                UIView *sv = sq.firstObject; [sq removeObjectAtIndex:0];
+                if ([NSStringFromClass(sv.class) containsString:@"SliderView"]) { isSlider = YES; break; }
+                [sq addObjectsFromArray:sv.subviews];
+            }
+            ct.layer.zPosition = (!isSlider && !gCCAModuleExpanded) ? 1.0 : 0.0;
+            if (sZLog < 12 && isSlider) { sZLog++; PACCSizeLog([NSString stringWithFormat:@"slider container frame %@ bounds %@ clip %d", NSStringFromCGRect(ct.frame), NSStringFromCGRect(ct.bounds), (int)ct.layer.masksToBounds]); }
+        }
+    }
     if (_suppressed) {
         _specLayer.hidden = _darkLayer.hidden = _fresnelLayer.hidden = YES;
         _edgeLayer.hidden = YES; _glowLayer.hidden = YES;
@@ -575,7 +593,7 @@ extern CGFloat PACC2x2Radius(void);   // PACCEdit.xm
         _fresnelLayer.locations = ios27 ? @[@0.0, @0.02, @0.045, @0.08, @0.12, @0.88, @0.92, @0.955, @0.98, @1.0] : @[@0.0, @0.05, @0.13, @0.25, @0.40, @0.60, @0.75, @0.87, @0.95, @1.0];
         if (ios27) {
             // 0.8.160: the ends stay clearly visible (was 0.12), so the line follows the corner curve instead of stopping where the curve starts
-            static const CGFloat stops[12] = {0.12, 0.25, 0.42, 0.62, 0.82, 0.95, 0.95, 0.82, 0.62, 0.42, 0.25, 0.12};   // 0.8.160bk: the left / right ends (the vertical sides of a module) were 0.12 = almost no line on the sides, e.g. the right edge next to a slider
+            static const CGFloat stops[12] = {0.10, 0.28, 0.55, 0.80, 0.93, 0.95, 0.95, 0.93, 0.80, 0.55, 0.28, 0.10};   // 0.8.160bk: the left / right ends (the vertical sides of a module) were 0.12 = almost no line on the sides, e.g. the right edge next to a slider
             NSMutableArray *cols = [NSMutableArray array], *locs = [NSMutableArray array];
             for (int k = 0; k < 12; k++) {
                 [cols addObject:(id)[UIColor colorWithWhite:1 alpha:stops[k] * maxAlpha].CGColor];
@@ -991,7 +1009,7 @@ BOOL PACCLIQStyleRim(CAGradientLayer *g) {
         return YES;
     }
     if (PACCLIQSpecularIOS27()) {
-        static const CGFloat stops[12] = {0.12, 0.25, 0.42, 0.62, 0.82, 0.95, 0.95, 0.82, 0.62, 0.42, 0.25, 0.12};
+        static const CGFloat stops[12] = {0.10, 0.28, 0.55, 0.80, 0.93, 0.95, 0.95, 0.93, 0.80, 0.55, 0.28, 0.10};
         NSMutableArray *cols = [NSMutableArray array], *locs = [NSMutableArray array];
         for (int k = 0; k < 12; k++) {
             [cols addObject:(id)[UIColor colorWithWhite:1 alpha:stops[k] * maxAlpha].CGColor];
