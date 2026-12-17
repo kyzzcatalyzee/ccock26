@@ -38,6 +38,7 @@ BOOL PACCClosingNowExt(void);   // 0.8.160am: declared here too (does not depend
 __attribute__((unused)) static BOOL PACCSqueezeClosing(void) { return PACCClosingNowExt() && PACCPresentationStateExt() == 3; }
 static BOOL sPACCFingerDown = NO;   // 0.8.160aj: finger is on the CC pull -> the squeeze is held while the finger rests
 static CGFloat sPullBaseOY = 0.0; static BOOL sPullBaseSet = NO, sPullStock = NO;   // 0.8.160u: does the stock iOS sheet already move with the finger?
+static CGFloat sPACCHeldT = 0.0, sPACCHeldBoxMid = 0.0, sPACCHeldSy = 1.0; static BOOL sPACCHeldHaveBox = NO;   // 0.8.160cv: closed-loop correction of the held position
 static CGFloat gPACCHeldRestC = 0.0;   // 0.8.160s: the page's resting centre (overlay y), taken before the hold changes anything
 
 
@@ -1335,7 +1336,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     if (self.pageCount == 0) return;
     CGFloat overlayH = self.overlay ? CGRectGetHeight(self.overlay.view.bounds) : CGRectGetHeight(UIScreen.mainScreen.bounds);
 
-    CGFloat step = scrubbing ? 63.0 : 50.0;
+    CGFloat step = scrubbing ? 73.0 : 50.0;
     CGFloat hostH = step * (CGFloat)self.pageCount;
 
     // 0.8.160co: the icons were snapping back when a hold ended: remember how they look right now, animate from there once the rest layout is applied
@@ -1378,7 +1379,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
         if (scrubbing) {
             CGFloat centerY = ((CGFloat)index + 0.5) * step;
-            CGFloat proximity = 1.0 - fabs(touchY - centerY) / 83.0;
+            CGFloat proximity = 1.0 - fabs(touchY - centerY) / 93.0;
             if (proximity < 0.0) proximity = 0.0;
             if (proximity > 1.0) proximity = 1.0;
             CGFloat rawSize = 26.0 + 12.0 * proximity + (selected ? 4.0 : 0.0);
@@ -1397,7 +1398,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             UIImage *image = PACCIndicatorSymbolForPage(index, pointSize);
             if (image) {
                 CGFloat side = pointSize * 1.15;
-                if ([image.accessibilityIdentifier isEqualToString:@"pacc.dot"]) side = pointSize * 1.04 * 0.9;   // 0.8.160cu: only the held dot is 10% smaller
+                if ([image.accessibilityIdentifier isEqualToString:@"pacc.dot"]) side = pointSize * 1.04 * 0.8;   // 0.8.160cv: only the held dot, 20% smaller than the ring size
                 CGSize isz = image.size;
                 CGFloat m = MAX(isz.width, isz.height);
                 if (m > 0.5) {
@@ -1538,6 +1539,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                     sLastTX = tx; sHaveTX = YES;
                 } else if (sHaveTX) tx = sLastTX;
             }
+            sPACCHeldT = c0y; sPACCHeldSy = sy; sPACCHeldHaveBox = ok0; sPACCHeldBoxMid = ok0 ? CGRectGetMidY(box0) : 0.0;
             ty = (1.0 - sy) * (c0y - ap.y);   // 0.8.160cp: the grid shrinks about its own resting centre: the held position is the normal position, just smaller (was: centred on the screen, which landed too high when the measurement was off)
             collection.view.layer.transform = CATransform3DConcat(CATransform3DMakeScale(sx, sy, 1.0), CATransform3DMakeTranslation(tx, ty, 0.0));
             static int sBoxLog;
@@ -1554,6 +1556,20 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         CATransform3D held = CATransform3DConcat(CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0), CATransform3DMakeTranslation(tx, ty, 0.0));
         CGFloat fromAlpha = cvv.layer.opacity;
         collection.view.layer.transform = held;
+        if (sPACCHeldHaveBox) {   // 0.8.160cv: measure where the content really landed and nudge it onto the wanted spot (something else shifted it up by ~65pt in the 160cu video)
+            CGRect boxH = CGRectNull;
+            if (PACCHeldContentBox(cvv, ov, &boxH)) {
+                CGFloat want = sPACCHeldT + sPACCHeldSy * (sPACCHeldBoxMid - sPACCHeldT);
+                CGFloat delta = want - CGRectGetMidY(boxH);
+                static int sFixLog;
+                if (sFixLog++ < 60) PACCSizeLog([NSString stringWithFormat:@"held fix want %.1f got %.1f delta %.1f ty %.1f box0mid %.1f T %.1f", want, CGRectGetMidY(boxH), delta, ty, sPACCHeldBoxMid, sPACCHeldT]);
+                if (fabs(delta) > 1.5 && fabs(delta) < 160.0) {
+                    ty += delta;
+                    held = CATransform3DConcat(CATransform3DMakeScale(self.jelloScaleX, self.jelloScaleY, 1.0), CATransform3DMakeTranslation(tx, ty, 0.0));
+                    collection.view.layer.transform = held;
+                }
+            }
+        }
         if (self.heldEntering) {
             // 0.8.160: small effect on touch: the grid shrinks and dims into the held state (ramp, not a jump)
             self.heldEntering = NO;
@@ -1677,21 +1693,21 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     gCurrentPage = (NSInteger)candidate;
 
     CGFloat overlayHeight = CGRectGetHeight(self.overlay.view.bounds);
-    CGFloat scrubHostHeight = 63.0 * self.pageCount;
+    CGFloat scrubHostHeight = 73.0 * self.pageCount;
     CGFloat scrubHostMinY = floor((overlayHeight - scrubHostHeight) * 0.5);
     CGFloat fingerY = scrubHostMinY + touchY;
 
     CGFloat translationTarget = 0.0;
     BOOL endpointPull = NO;
     if (progress < 0.0) {
-        CGFloat firstIconY = scrubHostMinY + 63.0 * 0.5;
+        CGFloat firstIconY = scrubHostMinY + 73.0 * 0.5;
         CGFloat upperLimitY = overlayHeight * 0.10;
         CGFloat pull = MIN(1.0, MAX(0.0, (firstIconY - fingerY) / MAX(1.0, firstIconY - upperLimitY)));
         CGFloat eased = 1.0 - pow(1.0 - pull, 1.35);
         translationTarget = -MIN(100.0, overlayHeight * 0.12) * eased;
         endpointPull = YES;
     } else if (progress > maxProgress) {
-        CGFloat lastIconY = scrubHostMinY + ((CGFloat)self.pageCount - 0.5) * 63.0;
+        CGFloat lastIconY = scrubHostMinY + ((CGFloat)self.pageCount - 0.5) * 73.0;
         CGFloat lowerLimitY = overlayHeight * 0.90;
         CGFloat pull = MIN(1.0, MAX(0.0, (fingerY - lastIconY) / MAX(1.0, lowerLimitY - lastIconY)));
         CGFloat eased = 1.0 - pow(1.0 - pull, 1.35);
@@ -1874,7 +1890,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     if (!collection.view) return;
 
     CGFloat overlayH = CGRectGetHeight(self.overlay.view.bounds);
-    CGFloat scrubStep = 63.0;
+    CGFloat scrubStep = 73.0;
     CGFloat scrubHostH = scrubStep * (CGFloat)self.pageCount;
     CGFloat scrubHostMinY = floor((overlayH - scrubHostH) * 0.5);
 
@@ -1938,7 +1954,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     [self beginInteractiveTransitionWithStartPage:self.currentPage];
 
-    CGFloat touchY = ((CGFloat)targetPage + 0.5) * 63.0;
+    CGFloat touchY = ((CGFloat)targetPage + 0.5) * 73.0;
     [self updateInteractiveTransitionWithProgress:(CGFloat)targetPage touchY:touchY];
 }
 // the finger left the icon (or the touch was cancelled): end a hold that already started
