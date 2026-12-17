@@ -5333,7 +5333,7 @@ static void PACGhostPreview(UIViewController *ov, NSString *mid, NSUInteger w, N
     if (!gEditModeActive) return;
     gEditModeActive = NO;
     PACCEditStatusBarHidden(ov, NO);
-    PACCPortraitXformRefresh(ov);
+    PACCPortraitXformRefreshEx(ov, YES);
     gPACEditEpoch++;
     NSUInteger epochAtExit = gPACEditEpoch;
     gPACPendingResizeID = nil;
