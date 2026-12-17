@@ -110,6 +110,7 @@ static UIImage *PACCIndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
             [UIColor.whiteColor setFill];
             [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, d, d)] fill];
         }];
+        dot.accessibilityIdentifier = @"pacc.dot";
         return [dot imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     }
     UIImage *image = PACCBundledSymbol(name, UIColor.whiteColor, NO);
@@ -1337,6 +1338,26 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     CGFloat step = scrubbing ? 58.0 : 50.0;
     CGFloat hostH = step * (CGFloat)self.pageCount;
 
+    // 0.8.160co: the icons were snapping back when a hold ended: remember how they look right now, animate from there once the rest layout is applied
+    static void *kPACCWasScrubKey = &kPACCWasScrubKey;
+    BOOL wasScrub = [objc_getAssociatedObject(self, kPACCWasScrubKey) boolValue];
+    objc_setAssociatedObject(self, kPACCWasScrubKey, @(scrubbing), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    BOOL animOut = (!scrubbing && wasScrub);
+    NSMutableArray<NSDictionary *> *oldState = nil;
+    CGPoint oldSelfPos = CGPointZero; CGRect oldSelfBounds = CGRectZero;
+    if (animOut) {
+        CALayer *sp = (CALayer *)self.layer.presentationLayer ?: self.layer;
+        oldSelfPos = sp.position; oldSelfBounds = sp.bounds;
+        oldState = [NSMutableArray array];
+        for (UIView *bv in self.subviews) {
+            CALayer *pl = (CALayer *)bv.layer.presentationLayer ?: bv.layer;
+            UIImageView *iv = [bv isKindOfClass:UIButton.class] ? ((UIButton *)bv).imageView : nil;
+            CGSize isz = iv.image.size;
+            [oldState addObject:@{@"pos": [NSValue valueWithCGPoint:pl.position], @"bounds": [NSValue valueWithCGRect:pl.bounds],
+                                  @"op": @(pl.opacity), @"img": [NSValue valueWithCGSize:isz]}];
+        }
+    }
+
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
 
@@ -1376,6 +1397,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             UIImage *image = PACCIndicatorSymbolForPage(index, pointSize);
             if (image) {
                 CGFloat side = pointSize * 1.15;
+                if ([image.accessibilityIdentifier isEqualToString:@"pacc.dot"]) side = pointSize * 1.04;   // 0.8.160co: held dot keeps the rest ratio to the ring
                 CGSize isz = image.size;
                 CGFloat m = MAX(isz.width, isz.height);
                 if (m > 0.5) {
@@ -1402,6 +1424,44 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             if (image) [b setImage:image forState:UIControlStateNormal];
             button.alpha = selected ? 1.0 : 0.42;
             button.tintColor = UIColor.whiteColor;
+        }
+    }
+
+    if (animOut && oldState.count == self.subviews.count) {
+        CAMediaTimingFunction *tf = [CAMediaTimingFunction functionWithControlPoints:0.18 :0.88 :0.20 :1.0];
+        CFTimeInterval dur = 0.32;
+        if (!CGPointEqualToPoint(oldSelfPos, self.layer.position) || !CGRectEqualToRect(oldSelfBounds, self.layer.bounds)) {
+            CABasicAnimation *ap = [CABasicAnimation animationWithKeyPath:@"position"];
+            ap.fromValue = [NSValue valueWithCGPoint:oldSelfPos]; ap.toValue = [NSValue valueWithCGPoint:self.layer.position];
+            CABasicAnimation *ab = [CABasicAnimation animationWithKeyPath:@"bounds"];
+            ab.fromValue = [NSValue valueWithCGRect:oldSelfBounds]; ab.toValue = [NSValue valueWithCGRect:self.layer.bounds];
+            for (CABasicAnimation *a in @[ap, ab]) { a.duration = dur; a.timingFunction = tf; }
+            [self.layer addAnimation:ap forKey:@"paccRelPos"];
+            [self.layer addAnimation:ab forKey:@"paccRelBounds"];
+        }
+        NSUInteger bi = 0;
+        for (UIView *bv in self.subviews) {
+            NSDictionary *st = oldState[bi++];
+            CABasicAnimation *ap = [CABasicAnimation animationWithKeyPath:@"position"];
+            ap.fromValue = st[@"pos"]; ap.toValue = [NSValue valueWithCGPoint:bv.layer.position];
+            CABasicAnimation *ab = [CABasicAnimation animationWithKeyPath:@"bounds"];
+            ab.fromValue = st[@"bounds"]; ab.toValue = [NSValue valueWithCGRect:bv.layer.bounds];
+            CABasicAnimation *ao = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            ao.fromValue = st[@"op"]; ao.toValue = @(bv.layer.opacity);
+            for (CABasicAnimation *a in @[ap, ab, ao]) { a.duration = dur; a.timingFunction = tf; }
+            [bv.layer addAnimation:ap forKey:@"paccRelPos"];
+            [bv.layer addAnimation:ab forKey:@"paccRelBounds"];
+            [bv.layer addAnimation:ao forKey:@"paccRelOp"];
+            if ([bv isKindOfClass:UIButton.class]) {
+                UIImageView *iv = ((UIButton *)bv).imageView;
+                CGSize o2 = [st[@"img"] CGSizeValue], n2 = iv.image.size;
+                if (o2.width > 1.0 && n2.width > 1.0 && fabs(o2.width - n2.width) > 0.5) {
+                    CABasicAnimation *as = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+                    as.fromValue = @(o2.width / n2.width); as.toValue = @1.0;
+                    as.duration = dur; as.timingFunction = tf;
+                    [iv.layer addAnimation:as forKey:@"paccRelScale"];
+                }
+            }
         }
     }
 
@@ -1478,10 +1538,10 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
                     sLastTX = tx; sHaveTX = YES;
                 } else if (sHaveTX) tx = sLastTX;
             }
-            ty = H * 0.5 - ap.y - sy * (c0y - ap.y);
+            ty = (1.0 - sy) * (c0y - ap.y);   // 0.8.160cp: the grid shrinks about its own resting centre: the held position is the normal position, just smaller (was: centred on the screen, which landed too high when the measurement was off)
             collection.view.layer.transform = CATransform3DConcat(CATransform3DMakeScale(sx, sy, 1.0), CATransform3DMakeTranslation(tx, ty, 0.0));
             static int sBoxLog;
-            if (sBoxLog++ < 12) PACCSizeLog([NSString stringWithFormat:@"held pos ok %d box0 %@ anchor %@ c0y %.1f tx %.1f ty %.1f", (int)ok0, NSStringFromCGRect(box0), NSStringFromCGPoint(ap), c0y, tx, ty]);
+            if (sBoxLog++ < 40) PACCSizeLog([NSString stringWithFormat:@"held pos ok %d box0 %@ anchor %@ c0y %.1f tx %.1f ty %.1f", (int)ok0, NSStringFromCGRect(box0), NSStringFromCGPoint(ap), c0y, tx, ty]);
         }
         {
             static int sHeldLog;
@@ -1532,7 +1592,11 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
         CGFloat t0 = PACCGridTopY(self.overlay);
         CGFloat rowsH0 = (8.0 * PACCGridCell() + 7.0 * PACCGridGap()) * (PACCLandscapeNow() ? 1.0 : gPACCPortScale);
         CGFloat c = t0 + rowsH0 * 0.5;
-        gPACCHeldRestC = (t0 > 20.0 && t0 < hh * 0.4 && c > hh * 0.35 && c < hh * 0.65) ? c : 0.0;
+        static CGFloat sGoodRestC = 0.0;   // 0.8.160cp: last resting centre that measured fine: used when a measurement fails (status bar / state change), so the held grid never lands somewhere else
+        BOOL okc = (t0 > 20.0 && t0 < hh * 0.4 && c > hh * 0.30 && c < hh * 0.70);
+        if (okc) sGoodRestC = c;
+        gPACCHeldRestC = okc ? c : sGoodRestC;
+        PACCSizeLog([NSString stringWithFormat:@"held rest centre t0 %.1f c %.1f ok %d used %.1f H %.0f", t0, c, (int)okc, gPACCHeldRestC, hh]);
     }
     gPACCIconScrub = YES;
     self.heldEntering = YES;
@@ -1854,7 +1918,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     if (!gExperimentalPagingEnabled) return;
     if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
     self.holdToken++;
-    [self startHoldFromButton:sender];
+    (void)sender;   // 0.8.160cr: holding alone does nothing now; the scrub starts when the finger holds AND slides (scrubPan Began)
 }
 - (void)startHoldFromButton:(UIButton *)sender {
     if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
