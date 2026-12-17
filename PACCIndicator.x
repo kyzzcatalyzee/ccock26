@@ -1335,7 +1335,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     if (self.pageCount == 0) return;
     CGFloat overlayH = self.overlay ? CGRectGetHeight(self.overlay.view.bounds) : CGRectGetHeight(UIScreen.mainScreen.bounds);
 
-    CGFloat step = scrubbing ? 58.0 : 50.0;
+    CGFloat step = scrubbing ? 63.0 : 50.0;
     CGFloat hostH = step * (CGFloat)self.pageCount;
 
     // 0.8.160co: the icons were snapping back when a hold ended: remember how they look right now, animate from there once the rest layout is applied
@@ -1378,7 +1378,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
         if (scrubbing) {
             CGFloat centerY = ((CGFloat)index + 0.5) * step;
-            CGFloat proximity = 1.0 - fabs(touchY - centerY) / 78.0;
+            CGFloat proximity = 1.0 - fabs(touchY - centerY) / 83.0;
             if (proximity < 0.0) proximity = 0.0;
             if (proximity > 1.0) proximity = 1.0;
             CGFloat rawSize = 26.0 + 12.0 * proximity + (selected ? 4.0 : 0.0);
@@ -1397,7 +1397,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
             UIImage *image = PACCIndicatorSymbolForPage(index, pointSize);
             if (image) {
                 CGFloat side = pointSize * 1.15;
-                if ([image.accessibilityIdentifier isEqualToString:@"pacc.dot"]) side = pointSize * 1.04;   // 0.8.160co: held dot keeps the rest ratio to the ring
+                if ([image.accessibilityIdentifier isEqualToString:@"pacc.dot"]) side = pointSize * 1.04 * 0.9;   // 0.8.160cu: only the held dot is 10% smaller
                 CGSize isz = image.size;
                 CGFloat m = MAX(isz.width, isz.height);
                 if (m > 0.5) {
@@ -1677,21 +1677,21 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     gCurrentPage = (NSInteger)candidate;
 
     CGFloat overlayHeight = CGRectGetHeight(self.overlay.view.bounds);
-    CGFloat scrubHostHeight = 58.0 * self.pageCount;
+    CGFloat scrubHostHeight = 63.0 * self.pageCount;
     CGFloat scrubHostMinY = floor((overlayHeight - scrubHostHeight) * 0.5);
     CGFloat fingerY = scrubHostMinY + touchY;
 
     CGFloat translationTarget = 0.0;
     BOOL endpointPull = NO;
     if (progress < 0.0) {
-        CGFloat firstIconY = scrubHostMinY + 58.0 * 0.5;
+        CGFloat firstIconY = scrubHostMinY + 63.0 * 0.5;
         CGFloat upperLimitY = overlayHeight * 0.10;
         CGFloat pull = MIN(1.0, MAX(0.0, (firstIconY - fingerY) / MAX(1.0, firstIconY - upperLimitY)));
         CGFloat eased = 1.0 - pow(1.0 - pull, 1.35);
         translationTarget = -MIN(100.0, overlayHeight * 0.12) * eased;
         endpointPull = YES;
     } else if (progress > maxProgress) {
-        CGFloat lastIconY = scrubHostMinY + ((CGFloat)self.pageCount - 0.5) * 58.0;
+        CGFloat lastIconY = scrubHostMinY + ((CGFloat)self.pageCount - 0.5) * 63.0;
         CGFloat lowerLimitY = overlayHeight * 0.90;
         CGFloat pull = MIN(1.0, MAX(0.0, (fingerY - lastIconY) / MAX(1.0, lowerLimitY - lastIconY)));
         CGFloat eased = 1.0 - pow(1.0 - pull, 1.35);
@@ -1874,7 +1874,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     if (!collection.view) return;
 
     CGFloat overlayH = CGRectGetHeight(self.overlay.view.bounds);
-    CGFloat scrubStep = 58.0;
+    CGFloat scrubStep = 63.0;
     CGFloat scrubHostH = scrubStep * (CGFloat)self.pageCount;
     CGFloat scrubHostMinY = floor((overlayH - scrubHostH) * 0.5);
 
@@ -1918,7 +1918,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     if (!gExperimentalPagingEnabled) return;
     if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
     self.holdToken++;
-    (void)sender;   // 0.8.160cr: holding alone does nothing now; the scrub starts when the finger holds AND slides (scrubPan Began)
+    [self startHoldFromButton:sender];   // 0.8.160cs: hold starts on touch-down again (0.8.160cr made it too hard to enter)
 }
 - (void)startHoldFromButton:(UIButton *)sender {
     if (!self.overlay || !gPagingEnabled || self.pageCount <= 1) return;
@@ -1938,12 +1938,15 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
 
     [self beginInteractiveTransitionWithStartPage:self.currentPage];
 
-    CGFloat touchY = ((CGFloat)targetPage + 0.5) * 58.0;
+    CGFloat touchY = ((CGFloat)targetPage + 0.5) * 63.0;
     [self updateInteractiveTransitionWithProgress:(CGFloat)targetPage touchY:touchY];
 }
 // the finger left the icon (or the touch was cancelled): end a hold that already started
 - (void)buttonReleased:(UIButton *)sender {
     self.holdToken++;
+    // 0.8.160cs: the scrub pan cancelling this touch also lands here, with the pan already Began / Changed: that is not the end of the hold (it left the icon stuck)
+    UIGestureRecognizerState ps = self.panRecognizer.state;
+    if (ps == UIGestureRecognizerStateBegan || ps == UIGestureRecognizerStateChanged) return;
     if (self.transitionActive && self.scrubbingActive && !self.dragging) [self finishInteractiveTransitionWithTargetPage:self.currentPage];
 }
 
@@ -2097,6 +2100,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     if (gestureRecognizer == self.panRecognizer) {
         if (!gPagingEnabled || self.pageCount <= 1) return NO;
         UIPanGestureRecognizer *pan = (UIPanGestureRecognizer *)gestureRecognizer;
+        if (self.transitionActive && self.scrubbingActive) return YES;   // 0.8.160cs: a hold is active: follow the finger in any direction (a failed pan is never retried)
         CGPoint velocity = [pan velocityInView:self];
         return fabs(velocity.y) > fabs(velocity.x);
     }
