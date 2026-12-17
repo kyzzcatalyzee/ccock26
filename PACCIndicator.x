@@ -303,7 +303,7 @@ static void PACCClampStretch(UIView *cv, CGFloat *sx, CGFloat *sy) {
     for (NSNumber *pg in ext) {
         CGPoint e = ext[pg].CGPointValue;
         CGFloat h = e.y - e.x;
-        if (h > 40.0) maxA = MIN(maxA, kPACCPageOverrun * 2.0 / h);
+        if (h > 40.0) maxA = MIN(maxA, MAX(kPACCPageOverrun, MIN(h * 0.05, 32.0)) * 2.0 / h);   // 0.8.160cm: tall pages (full screen) may overrun more so the stretch reaches the full 10%
     }
     if (maxA < a) {
         CGFloat k = maxA / a;
