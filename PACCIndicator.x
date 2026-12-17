@@ -103,7 +103,15 @@ static UIImage *PACCIndicatorSymbolForPage(NSUInteger index, CGFloat pointSize) 
             return [bundled imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
         }
     }
-    if ([name isEqualToString:@"circle.fill"]) pointSize *= 0.62;
+    if ([name isEqualToString:@"circle.fill"]) {   // 0.8.160cn: same diameter as the hollow "circle" of the add-page button (12.5pt at point size 12)
+        CGFloat d = round(pointSize * 1.04 * 2.0) / 2.0;
+        UIGraphicsImageRenderer *cr = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(d, d)];
+        UIImage *dot = [cr imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            [UIColor.whiteColor setFill];
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, d, d)] fill];
+        }];
+        return [dot imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
     UIImage *image = PACCBundledSymbol(name, UIColor.whiteColor, NO);
     if (!image) image = [UIImage systemImageNamed:name];
     if (!image && [name isEqualToString:@"network.connected.to.line.below.fill"]) image = [UIImage systemImageNamed:@"antenna.radiowaves.left.and.right"];
