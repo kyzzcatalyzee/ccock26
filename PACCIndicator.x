@@ -704,7 +704,7 @@ static void PACCSqueezeSetSwipe(CALayer *l, CATransform3D t) {
     } else if (step60 > kDragJitter) {
         if (!_moving) { _moving = YES; _anchor = prev; }
         _idle = 0;
-        _target = MIN(1.0, fabs(sig - _anchor) / (ext ? kStretchRange : 120.0));   // 0.8.160br: page swipes reach the full squeeze after ~120pt (was 220: a normal swipe only squeezed a little)
+        _target = MIN(1.0, fabs(sig - _anchor) / (ext ? kStretchRange : 114.0));   // 0.8.160br: page swipes reach the full squeeze after ~120pt (was 220: a normal swipe only squeezed a little)
         if (fabs(sig - _anchor) > 2.0) _dir = ((sig >= _anchor) == !ext) ? 1.0 : -1.0;   // CC pull from the status bar: pull down grows DOWN (top edge stays below the status bar); page swipes grow against the drag   // screen y grows downward
     } else {
         if (ext && sPACCFingerDown && _target > 0.0) _idle = 0;   // finger rests while the CC is pulled: keep the squeeze until release or pulled back up
@@ -1222,7 +1222,7 @@ static const void *kPACCSwipeRecKey = &kPACCSwipeRecKey;
     (void)endStretch;
     (void)jellyX; (void)jellyY;   // 0.8.160: the squeeze driver returns the tiles itself
     PACCSqueezeReleaseTo(cv, fromSub.m42, toSub.m42);
-    if (target != (NSInteger)self.dragStartPage) [[PACCSqueezeDriver shared] boostHold:MAX(fabs(vy) / 900.0, fabs(ty) / 140.0)];
+    if (target != (NSInteger)self.dragStartPage) [[PACCSqueezeDriver shared] boostHold:MAX(fabs(vy) / 855.0, fabs(ty) / 133.0)];
     sSwipeAppliedStretch = 0.0;
 
     [PACC.shared applyHeaderMaterialHidden:NO forOverlay:self.overlay];
