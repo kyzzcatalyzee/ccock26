@@ -1260,8 +1260,10 @@ static void PACCPollDismiss(UIViewController *ov, NSUInteger token, double elaps
     });
 }
 
+static void PACCProbeArm(void);
 %hook CCUIModularControlCenterOverlayViewController
 - (void)moduleCollectionViewController:(id)collection willOpenExpandedModule:(id)module {
+    PACCProbeArm();
     PACCNoteExpandedModule(module, YES, nil);
     gCCAModuleExpanded = YES;
     UIViewController *overlay = (UIViewController *)(id)self;
@@ -2309,6 +2311,59 @@ static void PACCAttachStretchTargets(UIView *sv) {
             }
         }
     }
+}
+%end
+
+
+// 0.8.160cz: LOG-ONLY probe. Which iOS 16 animation opens/closes a module? While a module is opening or closing (about 1.2 s window) every UIView / UIViewPropertyAnimator animation that
+// is created is logged with its duration, damping and the calling methods ("anim probe: ..."). Nothing is changed.
+static CFTimeInterval gPACCProbeUntil = 0.0;
+static void PACCProbeArm(void) { gPACCProbeUntil = CACurrentMediaTime() + 1.2; }
+static void PACCProbeLog(NSString *what) {
+    if (!gCCAModuleExpanded && CACurrentMediaTime() > gPACCProbeUntil) return;
+    static int sCount;
+    if (sCount >= 80) return;
+    sCount++;
+    NSArray<NSString *> *st = NSThread.callStackSymbols;
+    NSMutableArray<NSString *> *keep = [NSMutableArray array];
+    for (NSUInteger i = 2; i < st.count && keep.count < 7; i++) {
+        NSString *l = st[i];
+        NSRange r = [l rangeOfString:@" 0x"];
+        NSString *t = r.location != NSNotFound ? [l substringFromIndex:r.location + 1] : l;
+        NSRange pl = [t rangeOfString:@" + "];
+        if (pl.location != NSNotFound) t = [t substringToIndex:pl.location];
+        [keep addObject:t];
+    }
+    PACCSizeLog([NSString stringWithFormat:@"anim probe: %@ | %@", what, [keep componentsJoinedByString:@" < "]]);
+}
+
+%hook UIView
++ (void)animateWithDuration:(NSTimeInterval)d delay:(NSTimeInterval)delay usingSpringWithDamping:(CGFloat)damp initialSpringVelocity:(CGFloat)vel options:(UIViewAnimationOptions)o animations:(id)a completion:(id)c {
+    PACCProbeLog([NSString stringWithFormat:@"UIView spring dur %.3f delay %.3f damping %.3f vel %.2f opt %lu", d, delay, damp, vel, (unsigned long)o]);
+    %orig;
+}
++ (void)animateWithDuration:(NSTimeInterval)d delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)o animations:(id)a completion:(id)c {
+    PACCProbeLog([NSString stringWithFormat:@"UIView plain dur %.3f delay %.3f opt %lu", d, delay, (unsigned long)o]);
+    %orig;
+}
++ (void)animateWithDuration:(NSTimeInterval)d animations:(id)a {
+    PACCProbeLog([NSString stringWithFormat:@"UIView simple dur %.3f", d]);
+    %orig;
+}
+%end
+
+%hook UIViewPropertyAnimator
+- (id)initWithDuration:(NSTimeInterval)d dampingRatio:(CGFloat)r animations:(id)a {
+    PACCProbeLog([NSString stringWithFormat:@"PropertyAnimator spring dur %.3f ratio %.3f", d, r]);
+    return %orig;
+}
+- (id)initWithDuration:(NSTimeInterval)d curve:(NSInteger)c animations:(id)a {
+    PACCProbeLog([NSString stringWithFormat:@"PropertyAnimator curve dur %.3f curve %ld", d, (long)c]);
+    return %orig;
+}
+- (id)initWithDuration:(NSTimeInterval)d timingParameters:(id)tp {
+    PACCProbeLog([NSString stringWithFormat:@"PropertyAnimator timing dur %.3f params %@", d, NSStringFromClass([tp class])]);
+    return %orig;
 }
 %end
 

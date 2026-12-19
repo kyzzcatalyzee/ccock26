@@ -2766,6 +2766,7 @@ void PACCBigConfigureExpanded(UIViewController *controller, BOOL expanded) {
         mine.tag = 190200;
         [root addSubview:mine];
     }
+    BOOL pacFirstShow = (mine.hidden || !mine.window);   // 0.8.160da: the card shows up now (opening the menu): it grows in with a spring instead of appearing
     mine.apple = root;
     mine.hidden = NO;
     {
@@ -2798,10 +2799,29 @@ void PACCBigConfigureExpanded(UIViewController *controller, BOOL expanded) {
             PACBigOuterPlates(m, YES);
         }];
     }
+    static CFTimeInterval sPACBigOpenAnimUntil;
+    BOOL pacOpening = (!pacFirstShow && CACurrentMediaTime() < sPACBigOpenAnimUntil);
+    if (!pacOpening) {
     mine.transform = CGAffineTransformIdentity;
     mine.frame = root.bounds;
     // 0.8.160: pages show the modules scaled (PACSS); the opened Connectivity gets the same scale so its tiles are the same size as the 4x7 page module
-    mine.transform = PACCLandscapeNow() ? CGAffineTransformIdentity : CGAffineTransformMakeScale(PACSS(), PACSS());
+    CGAffineTransform pacFinal = PACCLandscapeNow() ? CGAffineTransformIdentity : CGAffineTransformMakeScale(PACSS(), PACSS());
+    if (pacFirstShow) {
+        // 0.8.160da: same timing as the iOS 18 tweak (expandModuleView: UIViewPropertyAnimator, 0.4 s, damping ratio 0.85): the content starts small and transparent, springs to full size
+        sPACBigOpenAnimUntil = CACurrentMediaTime() + 0.45;
+        mine.alpha = 0.0;
+        mine.transform = CGAffineTransformScale(pacFinal, 0.55, 0.55);
+        __weak PACBigConn *wmine = mine;
+        [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0.0
+                            options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                         animations:^{ wmine.transform = pacFinal; } completion:nil];
+        [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
+                         animations:^{ wmine.alpha = 1.0; } completion:nil];
+    } else {
+        mine.alpha = 1.0;
+        mine.transform = pacFinal;
+    }
+    }
     {
         UIView *c = root.superview; Class cc = NSClassFromString(@"CCUIContentModuleContainerView");
         while (c && cc && ![c isKindOfClass:cc]) c = c.superview;
