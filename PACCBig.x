@@ -1234,20 +1234,40 @@ static BOOL PACBigVPNActive(void) {
         _outsideTap = ot;
     }
 
-    CGRect over = mf;
-    over.origin.y += 7.0;
-    over.size.height += 13.0;
-    over.size.width += 4.0;
-    over.origin.x -= 2.0;
-    CGFloat cmin = MIN(cf.size.width, cf.size.height);
-    CGFloat cside = cmin * 0.9;
-    CGRect cr = CGRectMake(CGRectGetMidX(cf) - cside * 0.5, CGRectGetMidY(cf) - cside * 0.5, cside, cside);
-    CGFloat bw = cmin * 1.15;
-    CGFloat bh = cmin * 0.93;
-    CGFloat pdx = CGRectGetMidX(mf) - CGRectGetMidX(cf), pdy = CGRectGetMidY(mf) - CGRectGetMidY(cf);
-    pdy = [card.key isEqualToString:@"bt"] ? MIN(pdy, -44.0) : MAX(pdy, 44.0);   // a short menu still makes the blob travel (Wi-Fi/AirDrop down, Bluetooth up)
-    CGRect pull = CGRectMake(CGRectGetMidX(cf) + pdx * 0.5 - bw * 0.5, CGRectGetMidY(cf) + pdy * 0.5 + (pdy < 0.0 ? -8.0 : 8.0) - bh * 0.5, bw, bh);
-    CGRect U = CGRectInset(CGRectUnion(CGRectUnion(cf, pull), CGRectUnion(mf, over)), -6.0, -6.0);
+    // 160dc: the opening shape is sampled from the ControlCenter18 video (60 fps, 21 samples = 0.333 s).
+    // Each edge of the box goes from the tile's edge to the menu's edge with its own curve: the vertical edge that
+    // leads shoots out far past the final size within ~0.08 s (tall teardrop) and relaxes back, the horizontal edges
+    // follow more slowly and overshoot by ~4%, then everything settles. No separate bounce afterwards.
+    enum { kPACMenuN = 21 };
+    static const CGFloat kV[kPACMenuN] = {0.0, 0.44, 1.05, 1.48, 1.70, 1.81, 1.79, 1.68, 1.51, 1.37, 1.27, 1.14, 1.05, 1.00, 0.99, 0.99, 0.99, 1.0, 1.0, 1.0, 1.0};
+    static const CGFloat kH[kPACMenuN] = {0.0, 0.03, 0.19, 0.36, 0.49, 0.63, 0.73, 0.81, 0.87, 0.93, 0.97, 1.01, 1.03, 1.04, 1.04, 1.03, 1.02, 1.01, 1.005, 1.0, 1.0};
+    static const CGFloat kA[kPACMenuN] = {0.0, 0.35, 0.7, 0.9, 1.0, 1.0, 1.0, 0.95, 0.85, 0.7, 0.5, 0.3, 0.15, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    const CGFloat kOverPt = 31.5;   // how far the leading vertical edge goes past the menu per 1.0 of overshoot (63 px at 2x in the reference)
+    CGFloat r0m = MAX(1.0, card.layer.cornerRadius);
+    NSMutableArray<NSValue *> *sampleR = [NSMutableArray arrayWithCapacity:kPACMenuN];
+    CGRect U = CGRectUnion(cf, mf);
+    {
+        BOOL topLeads = fabs(mf.origin.y - cf.origin.y) >= fabs(CGRectGetMaxY(mf) - CGRectGetMaxY(cf));
+        for (NSInteger i = 0; i < kPACMenuN; i++) {
+            CGFloat v = kV[i], h = kH[i];
+            CGFloat eL = cf.origin.x + (mf.origin.x - cf.origin.x) * h;
+            CGFloat eR = CGRectGetMaxX(cf) + (CGRectGetMaxX(mf) - CGRectGetMaxX(cf)) * h;
+            CGFloat eT, eB;
+            if (topLeads) {
+                CGFloat d = mf.origin.y - cf.origin.y;
+                eT = cf.origin.y + d * MIN(v, 1.0) + (d < 0.0 ? -1.0 : 1.0) * MAX(v - 1.0, 0.0) * kOverPt;
+                eB = CGRectGetMaxY(cf) + (CGRectGetMaxY(mf) - CGRectGetMaxY(cf)) * h;
+            } else {
+                CGFloat d = CGRectGetMaxY(mf) - CGRectGetMaxY(cf);
+                eB = CGRectGetMaxY(cf) + d * MIN(v, 1.0) + (d < 0.0 ? -1.0 : 1.0) * MAX(v - 1.0, 0.0) * kOverPt;
+                eT = cf.origin.y + (mf.origin.y - cf.origin.y) * h;
+            }
+            CGRect sr = CGRectMake(eL, eT, MAX(eR - eL, 1.0), MAX(eB - eT, 1.0));
+            [sampleR addObject:[NSValue valueWithCGRect:sr]];
+            U = CGRectUnion(U, sr);
+        }
+    }
+    U = CGRectInset(U, -6.0, -6.0);
     CGPoint uo = U.origin;
 
     UIView *menu = [[UIView alloc] initWithFrame:U];
@@ -1297,20 +1317,22 @@ static BOOL PACBigVPNActive(void) {
 
     card.alpha = 0;
     {
-        // the middle stage is a big rounded oval almost as large as the menu (like the reference), a little lower-left of the final box
-        CGFloat wideW = mf.size.width * 0.95;
-        CGRect smr = CGRectMake(CGRectGetMidX(mf) - wideW * 0.5 - 4.0, mf.origin.y + mf.size.height * 0.08, wideW, mf.size.height * 0.92);
-        CGFloat mr = MIN(smr.size.width, smr.size.height) * 0.46;
-        CGFloat r0 = MAX(1.0, card.layer.cornerRadius);
-        CGPathRef p0 = PACBigBlobPathAt(cf, uo, r0, r0, r0, r0);
-        CGPathRef p1 = PACBigBlobPathAt(cr, uo, cside * 0.44, cside * 0.5, cside * 0.46, cside * 0.5);
-        CGFloat btl, btr, bbr, bbl; PACBigBulgeRadii(pdx, pdy, bh * 0.36, bh * 0.5, bh * 0.24, &btl, &btr, &bbr, &bbl);
-        CGPathRef p2 = PACBigBlobPathAt(pull, uo, btl, btr, bbr, bbl);
-        CGPathRef p3 = PACBigBlobPathAt(smr, uo, mr, mr, mr, mr);
-        CGPathRef p4 = PACBigBlobPathAt(mf, uo, endRad, endRad, endRad, endRad);
         CAShapeLayer *mk = [CAShapeLayer layer];
         mk.frame = CGRectMake(0, 0, U.size.width, U.size.height);
-        mk.path = p4;
+        NSMutableArray *pathVals = [NSMutableArray arrayWithCapacity:kPACMenuN];
+        NSMutableArray *keyTs = [NSMutableArray arrayWithCapacity:kPACMenuN];
+        for (NSInteger i = 0; i < kPACMenuN; i++) {
+            CGRect sr = sampleR[i].CGRectValue;
+            CGFloat base = r0m + (endRad - r0m) * MIN(1.0, (CGFloat)i / 8.0);
+            CGFloat oval = 0.5 * MIN(sr.size.width, sr.size.height);
+            CGFloat rr = base + (oval - base) * kA[i];
+            CGPathRef pp = PACBigBlobPathAt(sr, uo, rr, rr, rr, rr);
+            [pathVals addObject:(__bridge id)pp];
+            CGPathRelease(pp);
+            [keyTs addObject:@((CGFloat)i / (CGFloat)(kPACMenuN - 1))];
+        }
+        CGPathRef pEnd = PACBigBlobPathAt(mf, uo, endRad, endRad, endRad, endRad);
+        mk.path = pEnd;
         menu.layer.mask = mk;
         __weak typeof(self) wself = self;
         CGSize csz = content.bounds.size;
@@ -1323,40 +1345,27 @@ static BOOL PACBigVPNActive(void) {
             content.center = CGPointMake(csz.width * 0.5, csz.height * 0.5);
             menu.clipsToBounds = YES;
             menu.layer.cornerRadius = endRad;
-            [UIView animateWithDuration:0.12 delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionAllowUserInteraction
-                             animations:^{
-                                 menu.transform = CGAffineTransformMakeScale(1.03, 1.03);
-                                 content.transform = CGAffineTransformMakeScale(1.0 / 1.03, 1.0 / 1.03);
-                             }
-                             completion:^(BOOL f1) {
-                [UIView animateWithDuration:0.5 delay:0 usingSpringWithDamping:0.5 initialSpringVelocity:0.0
-                                    options:UIViewAnimationOptionAllowUserInteraction
-                                 animations:^{
-                                     menu.transform = CGAffineTransformIdentity;
-                                     content.transform = CGAffineTransformIdentity;
-                                 } completion:nil];
-            }];
         }];
         CAKeyframeAnimation *ka = [CAKeyframeAnimation animationWithKeyPath:@"path"];
-        ka.values = @[(__bridge id)p0, (__bridge id)p1, (__bridge id)p2, (__bridge id)p3, (__bridge id)p4];
-        ka.keyTimes = @[@0.0, @0.1, @0.38, @0.64, @1.0];
-        ka.duration = 0.25;
-        ka.calculationMode = kCAAnimationCubic;
+        ka.values = pathVals;
+        ka.keyTimes = keyTs;
+        ka.duration = (CFTimeInterval)(kPACMenuN - 1) / 60.0;
+        ka.calculationMode = kCAAnimationLinear;
         [mk addAnimation:ka forKey:@"pacBlob"];
         [CATransaction commit];
-        CGPathRelease(p0); CGPathRelease(p1); CGPathRelease(p2); CGPathRelease(p3); CGPathRelease(p4);
+        CGPathRelease(pEnd);
     }
-    [UIView animateWithDuration:0.2 delay:0.03 options:UIViewAnimationOptionAllowUserInteraction
+    [UIView animateWithDuration:0.18 delay:0.02 options:UIViewAnimationOptionAllowUserInteraction
                      animations:^{ frost.alpha = 1; } completion:nil];
-    [UIView animateWithDuration:0.12 delay:0.08 options:UIViewAnimationOptionAllowUserInteraction
+    [UIView animateWithDuration:0.1 delay:0.03 options:UIViewAnimationOptionAllowUserInteraction
                      animations:^{ content.alpha = 1; } completion:nil];
-    [UIView animateWithDuration:0.1 delay:0.0 options:UIViewAnimationOptionAllowUserInteraction
+    [UIView animateWithDuration:0.06 delay:0.0 options:UIViewAnimationOptionAllowUserInteraction
                      animations:^{ snap.alpha = 0; } completion:^(BOOL f) { [snap removeFromSuperview]; }];
-    [UIView animateWithDuration:0.28 delay:0.06 usingSpringWithDamping:0.9 initialSpringVelocity:0.0
+    [UIView animateWithDuration:0.28 delay:0.03 usingSpringWithDamping:0.9 initialSpringVelocity:0.0
                         options:UIViewAnimationOptionAllowUserInteraction
                      animations:^{ content.transform = CGAffineTransformIdentity; } completion:nil];
-    PACBigAnimateBlur(content, 7.0, 0.0, 0.25, 0.06, YES);
-    PACCLIQSpecularFade(menu, NO, 0.35, 0.24);
+    PACBigAnimateBlur(content, 7.0, 0.0, 0.2, 0.03, YES);
+    PACCLIQSpecularFade(menu, NO, 0.3, 0.2);
 }
 - (void)menuRowDown:(UIControl *)row { row.backgroundColor = PACBigDyn([UIColor colorWithWhite:1 alpha:0.14], [UIColor colorWithWhite:0 alpha:0.08]); }
 - (void)menuRowUp:(UIControl *)row { row.backgroundColor = UIColor.clearColor; }
@@ -2801,6 +2810,10 @@ void PACCBigConfigureExpanded(UIViewController *controller, BOOL expanded) {
     }
     static CFTimeInterval sPACBigOpenAnimUntil;
     BOOL pacOpening = (!pacFirstShow && CACurrentMediaTime() < sPACBigOpenAnimUntil);
+    if (pacOpening) {   // 0.8.160db: the host resizes 346x451 -> 342x600 while the card springs in (log): keep the card on the host size without touching its transform
+        mine.bounds = CGRectMake(0, 0, root.bounds.size.width, root.bounds.size.height);
+        mine.center = CGPointMake(CGRectGetMidX(root.bounds), CGRectGetMidY(root.bounds));
+    }
     if (!pacOpening) {
     mine.transform = CGAffineTransformIdentity;
     mine.frame = root.bounds;
